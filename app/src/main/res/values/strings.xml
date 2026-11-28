@@ -302,6 +302,7 @@
     <string name="settings_mock_location_real">موقعیت واقعی</string>
     <string name="hub_mock_title">موقعیت جعلی (کل گوشی)</string>
     <string name="hub_mock_hint">یک مختصات بگذار تا همهٔ اپ‌های گوشی، از جمله اپ‌های داخل فضای امن، همان موقعیت را ببینند. تا وقتی روشن است، موقعیت کل گوشی جعلی است. یک‌بار باید در «گزینه‌های برنامه‌نویس» این برنامه (TunnelLock عادی) را به‌عنوان mock location app انتخاب کنی.</string>
+    <string name="hub_mock_secure_note">می‌خواهی وقتی موقعیت جعلی خاموش است اپ‌های فضای امن هیچ موقعیتی (حتی واقعی) نگیرند؟ داخلِ فضای امن → تنظیمات → موقعیت جعلی فضای امن → بدون موقعیت را انتخاب کن. این انتخاب جداست و با خاموش‌کردنِ موقعیت جعلی پاک نمی‌شود.</string>
     <string name="hub_mock_start">روشن کردن</string>
     <string name="hub_mock_update">به‌روز کردن</string>
     <string name="hub_mock_stop">خاموش کردن</string>

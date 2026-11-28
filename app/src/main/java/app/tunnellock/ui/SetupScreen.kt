@@ -469,6 +469,13 @@ private fun MockLocationCard() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        // Points the user at the secure space's "No location" option, which lives there
+        // (it needs profile-owner powers) and is kept separately from this fake coordinate.
+        Text(
+            stringResource(R.string.hub_mock_secure_note),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         OutlinedTextField(
             value = text,
             onValueChange = { text = it },

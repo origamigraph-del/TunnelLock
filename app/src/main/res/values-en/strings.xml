@@ -291,6 +291,7 @@
     <string name="settings_mock_location_real">Real location</string>
     <string name="hub_mock_title">Fake location (whole phone)</string>
     <string name="hub_mock_hint">Set a coordinate and every app on the phone, the secure-space apps included, reads that place. While it is on the whole phone\'s location is faked. You must pick this app (the normal TunnelLock) as the mock location app in Developer Options once.</string>
+    <string name="hub_mock_secure_note">Want the secure-space apps to get no location at all (not even the real one) when the fake is off? In the secure space, open Settings → Fake location for the secure space → No location. That choice is separate and is not cleared when you turn the fake off.</string>
     <string name="hub_mock_start">Turn on</string>
     <string name="hub_mock_update">Update</string>
     <string name="hub_mock_stop">Turn off</string>
