@@ -2,7 +2,9 @@ package app.tunnellock.core.geo
 
 data class Coordinates(val latitude: Double, val longitude: Double) {
     /** "35.689200, 51.389000", trimmed to six decimals (about 0.1 m, enough for any map). */
-    fun format(): String = "%.6f, %.6f".format(latitude, longitude).trimZeros()
+    // Locale.US so a Persian/Turkish device locale cannot put a decimal comma in a value that
+    // is parsed and stored (e.g. "41,05, 29,00"); the output must always use a dot.
+    fun format(): String = String.format(java.util.Locale.US, "%.6f, %.6f", latitude, longitude).trimZeros()
 
     private fun String.trimZeros() = split(", ").joinToString(", ") {
         it.trimEnd('0').trimEnd('.').ifEmpty { "0" }
