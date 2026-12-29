@@ -6,12 +6,13 @@ see [`ARCHITECTURE.md`](ARCHITECTURE.md).
 ## Prerequisites
 
 - JDK 17, the Android SDK (`compileSdk 36`), and an Android NDK (CI pins
-  `NDK_VERSION 27.2.12479018`) if you build the OpenVPN binary locally.
+  `NDK_VERSION 27.2.12479018`) if you build the OpenVPN or AmneziaWG binary
+  locally; the latter also needs Go (`GO_VERSION`).
 - Gradle wrapper is included (`./gradlew`). Kotlin 2.2.x, AGP 8.13, Jetpack Compose.
 
 ## Local build
 
-Three inputs are fetched/built outside Gradle; the exact versions and checksums
+Four inputs are fetched/built outside Gradle; the exact versions and checksums
 are pinned in `.github/workflows/build.yml`.
 
 ```bash
@@ -26,7 +27,11 @@ curl -fsSL -o app/libs/libv2ray.aar \
 #    arm64-v8a, armeabi-v7a, and x86_64 (the emulator). See native/build-openvpn.sh.
 native/build-openvpn.sh <android-ndk-dir> app/src/main/jniLibs
 
-# 3. Build + unit tests
+# 3. AmneziaWG native binary -> app/src/main/jniLibs/<abi>/libawgexec.so
+#    Runs its tests, then builds native/awg (modules pinned by go.sum) for the same ABIs.
+native/build-awg.sh <android-ndk-dir> app/src/main/jniLibs
+
+# 4. Build + unit tests
 ./gradlew :core:test :app:assembleRelease :probe:assembleRelease
 ```
 
@@ -41,12 +46,17 @@ tarball): `OPENVPN_TAG=v2.6.24`, `OPENSSL_TAG=openssl-3.5.10`, `LZ4_TAG=v1.12.0`
 name, so Android unpacks it into the native lib dir, the only place an app may run
 programs from.
 
+`native/awg` is a small Go program around amneziawg-go; `go test` in that directory
+connects it to a server of the same library for every protocol version. To update
+amneziawg-go, take the version the AmneziaVPN client uses:
+`go get github.com/amnezia-vpn/amneziawg-go/v3@<tag> && go mod tidy`.
+
 ## Continuous integration
 
 | Workflow | Trigger | What it does |
 |----------|---------|--------------|
-| `build.yml` (**Build APK**) | every push (`branches: ["**"]`), PRs, manual | Downloads Xray, builds/caches OpenVPN, runs `:core:test`, assembles release APKs, verifies signatures, uploads an artifact. **Publishes a GitHub release only on `main`** and announces the update. |
-| `e2e.yml` (**Emulator test**) | push to `e2e`, or `workflow_dispatch` | Boots an Android emulator, runs real Xray + OpenVPN servers next to it, and drives `e2e/run.sh`. |
+| `build.yml` (**Build APK**) | every push (`branches: ["**"]`), PRs, manual | Downloads Xray, builds/caches OpenVPN and AmneziaWG, runs `:core:test`, assembles release APKs, verifies signatures, uploads an artifact. **Publishes a GitHub release only on `main`** and announces the update. |
+| `e2e.yml` (**Emulator test**) | push to `e2e`, or `workflow_dispatch` | Boots an Android emulator, runs real Xray, OpenVPN, SSH and AmneziaWG servers next to it, and drives `e2e/run.sh`. |
 | `upstream.yml` (**Upstream check**) | weekly | Checks whether Xray-core or OpenVPN have newer releases than the pinned ones (`.github/scripts/upstream-check.sh`). |
 
 ## Signing & release
@@ -104,7 +114,8 @@ Version is derived from CI: `versionCode = GITHUB_RUN_NUMBER`,
   (shorter than the 15 s check); server dies and returns; TunnelLock killed (Android
   lockdown must still block); manual disconnect; an app on its own server B (traffic
   must never use server A); SSH in TLS / over WebSocket / plain, with down / wrong
-  password / changed host key; OpenVPN connect/online, an app with its own V2Ray
+  password / changed host key; AmneziaWG 3.1 online, its process killed, server down,
+  wrong key; OpenVPN connect/online, an app with its own V2Ray
   server while the main is OpenVPN (cut off), OpenVPN dies and returns, OpenVPN
   filtered mid-handshake (clear message), wrong OpenVPN password; device-wide fake
   location; and opening a link in the secure space.

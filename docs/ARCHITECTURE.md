@@ -22,7 +22,7 @@ Android user it runs in:
 
 | Module | Contents |
 |--------|----------|
-| `core/` | Pure-Kotlin, unit-tested, no Android VPN deps: link parsers (`parser/`), the Xray config builder (`xray/XrayConfigBuilder`), OpenVPN config model (`openvpn/`), SSH link parsing (`parser/SshLink`), the update feed model (`update/UpdateFeed`), coordinate parsing (`geo/Coordinates`), and the log uploader (`report/LogUploader`). |
+| `core/` | Pure-Kotlin, unit-tested, no Android VPN deps: link parsers (`parser/`), the Xray config builder (`xray/XrayConfigBuilder`), OpenVPN config model (`openvpn/`), SSH link parsing (`parser/SshLink`), AmneziaVPN keys and WireGuard/AmneziaWG `.conf` files (`amnezia/`), the update feed model (`update/UpdateFeed`), coordinate parsing (`geo/Coordinates`), and the log uploader (`report/LogUploader`). |
 | `app/` | The Android app: `vpn/` (tunnel, engines, mock location), `strict/` (secure space), `ui/` (Compose), `data/` (`AppStore`, `AppLog`, `UpdateChecker`, `LogSender`, subscriptions). `minSdk 28`, `targetSdk 36`. |
 | `probe/` | TunnelProbe, the standalone leak-tester. `minSdk 26`. |
 
@@ -128,6 +128,15 @@ reboot.
   supported. Events: `Connected`, `Reconnecting`, `Stopped(loginRejected)`,
   `Stalled(serverAnswered)` — the last distinguishes "server never answered" from
   "handshake filtered mid-way" for a clear user message.
+- **AmneziaWG / WireGuard** — `AwgTunnel.kt` runs `libawgexec.so` (`native/awg`:
+  amneziawg-go with a userspace network stack), which serves a local **SOCKS5** proxy
+  (TCP and UDP) with a **random username/password**; Xray sends app traffic there, as
+  with SSH. The config, keys included, goes in over **stdin** only, and the process ends
+  when stdin closes. If it dies it is started again on the same port; meanwhile Xray has
+  nowhere to send anything. Handles protocol versions 1.0 to 3.1 and plain WireGuard.
+  `AmneziaKey` turns a `vpn://` key into one server per protocol it holds, each stored as
+  the plain `.conf`, `.ovpn` or Xray JSON inside; Amnezia Free/Premium keys need Amnezia's
+  own service and are refused with a message.
 - **SSH** — `SshTunnel.kt` (JSch fork + Bouncy Castle for Ed25519/Curve25519/
   ChaCha20). TunnelLock holds the SSH connection and serves a local **SOCKS5** proxy
   bound to a **random username/password** so no other app can use it; Xray sends app

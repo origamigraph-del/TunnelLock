@@ -12,12 +12,18 @@ enum class Protocol(val label: String) {
     /** An SSH account: TunnelLock keeps the SSH connection and Xray sends traffic into it. */
     SSH("SSH"),
 
-    /** A SOCKS5 proxy. Used inside TunnelLock to hand Xray's traffic to the SSH connection. */
+    /** AmneziaWG, and plain WireGuard: its own process, which Xray sends traffic into like SSH. */
+    AMNEZIAWG("AmneziaWG"),
+
+    /** A SOCKS5 proxy. Used inside TunnelLock to hand Xray's traffic to the SSH or AmneziaWG connection. */
     SOCKS("SOCKS"),
     ;
 
-    /** An outbound of the Xray core (OpenVPN and SSH run their own connection). */
-    val isXray: Boolean get() = this != OPENVPN && this != SSH
+    /** An outbound of the Xray core (the others run their own connection). */
+    val isXray: Boolean get() = this != OPENVPN && !isBridged
+
+    /** Runs its own connection behind a local SOCKS proxy that Xray sends the traffic to. */
+    val isBridged: Boolean get() = this == SSH || this == AMNEZIAWG
 }
 
 /** Transport and security settings shared by the V2Ray-family protocols. */
@@ -67,7 +73,7 @@ data class ServerProfile(
     val method: String? = null,
     val flow: String? = null,
     val stream: StreamConfig = StreamConfig(),
-    /** Full Xray JSON for [Protocol.CUSTOM]; the .ovpn file for [Protocol.OPENVPN]. */
+    /** Full Xray JSON for [Protocol.CUSTOM]; the .ovpn file for [Protocol.OPENVPN], the .conf for [Protocol.AMNEZIAWG]. */
     val rawConfig: String? = null,
 ) {
     val displayAddress: String

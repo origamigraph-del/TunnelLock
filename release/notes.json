@@ -1,6 +1,6 @@
 {
-  "id": "2026-12-29-engines",
+  "id": "2026-12-29-gate-amnezia",
   "priority": "recommended",
-  "fa": "موتورهای اتصال به‌روز شدند: هستهٔ Xray نسخهٔ 26.12.22، OpenVPN 2.6.24 با رفع مشکلات امنیتی، OpenSSL 3.5.10 و کتابخانه‌های SSH. کانفیگ‌های JSON قدیمی (با vnext یا servers) خودکار به قالب جدید تبدیل می‌شوند و لازم نیست چیزی را دوباره وارد کنی.",
-  "en": "Connection engines updated: Xray core 26.12.22, OpenVPN 2.6.24 with security fixes, OpenSSL 3.5.10 and the SSH libraries. Older JSON configs (with vnext or servers) are converted to the new format automatically; nothing has to be added again."
+  "fa": "ظاهر برنامه از نو طراحی شد: صفحهٔ «دروازه» که باز و بسته بودن راه را نشان می‌دهد، با حالت روشن و تاریک. سرورهای Amnezia هم اضافه شدند: کلید vpn://، QR یا فایل ‎.conf از AmneziaWG (تا نسخهٔ 3.1) و WireGuard. موتورها هم به‌روز شدند: Xray 26.12.22، OpenVPN 2.6.24 با رفع مشکلات امنیتی و OpenSSL 3.5.10. کانفیگ‌های JSON قدیمی خودکار تبدیل می‌شوند.",
+  "en": "The app has a new design: a gate that shows whether the way out is open or closed, in light and dark. Amnezia servers are supported too: a vpn:// key, its QR codes, or a .conf file, for AmneziaWG (up to 3.1) and WireGuard. The engines are updated: Xray 26.12.22, OpenVPN 2.6.24 with security fixes and OpenSSL 3.5.10. Older JSON configs are converted automatically."
 }

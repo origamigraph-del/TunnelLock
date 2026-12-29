@@ -7,7 +7,7 @@ out and [`docs/DEVELOPING.md`](docs/DEVELOPING.md) for build/sign/release detail
 ## What it is
 
 A no-root Android app that forces only the apps you choose through a VPN
-(V2Ray/Xray, OpenVPN, or SSH). It does this by creating an Android **work profile
+(V2Ray/Xray, AmneziaWG/WireGuard, OpenVPN, or SSH). It does this by creating an Android **work profile
 ("secure space")** where TunnelLock is the profile owner and runs an **always-on
 VPN with lockdown**: if the tunnel drops, the secure-space apps keep running but
 no traffic leaves. One APK has **two faces** (see `ui/MainActivity.kt`):
@@ -23,15 +23,17 @@ no traffic leaves. One APK has **two faces** (see `ui/MainActivity.kt`):
 ./gradlew :core:test :app:assembleRelease :probe:assembleRelease
 ```
 
-Three inputs are fetched/built **outside Gradle**; exact versions + checksums are
+Four inputs are fetched/built **outside Gradle**; exact versions + checksums are
 pinned in `.github/workflows/build.yml`:
 
 1. **Xray core** → `app/libs/libv2ray.aar` (from AndroidLibXrayLite releases).
 2. **OpenVPN native binary** → `app/src/main/jniLibs/<abi>/libovpnexec.so` via
    `native/build-openvpn.sh <android-ndk-dir> app/src/main/jniLibs` (needs the NDK).
-3. Then the Gradle command above.
+3. **AmneziaWG native binary** → `app/src/main/jniLibs/<abi>/libawgexec.so` via
+   `native/build-awg.sh <android-ndk-dir> app/src/main/jniLibs` (needs the NDK and Go).
+4. Then the Gradle command above.
 
-Without these, a local `assembleRelease` will fail — CI does all three on every
+Without these, a local `assembleRelease` will fail — CI does all of them on every
 push, so the quickest "does it build" check is to push and watch **Build APK**.
 `core/` has real unit tests (`:core:test`) and needs none of the above.
 
@@ -49,7 +51,8 @@ Material 3. The Gradle wrapper (`./gradlew`) is committed.
 Key files: `vpn/TunnelVpnService.kt` (tunnel + kill switch), `strict/Policy.kt`
 (profile-owner powers: app suspend, location block, system apps),
 `core/.../xray/XrayConfigBuilder.kt` (per-app exit routing),
-`vpn/{XrayCore,OpenVpnEngine,SshTunnel}.kt` (engines),
+`vpn/{XrayCore,OpenVpnEngine,SshTunnel,AwgTunnel}.kt` (engines; `native/awg` is the
+AmneziaWG process, tested with `go test`),
 `vpn/MockLocation*.kt` (fake location), `data/AppStore.kt` (persisted settings).
 
 ## Invariants — do not break
@@ -86,7 +89,7 @@ Key files: `vpn/TunnelVpnService.kt` (tunnel + kill switch), `strict/Policy.kt`
   only on `main`** and announces it via `release/notes.json`.
 - **Emulator test** (`e2e.yml`) runs on pushes to the **`e2e`** branch or via
   `workflow_dispatch`; it drives `e2e/run.sh` against a booted emulator with real
-  Xray + OpenVPN servers.
+  Xray, OpenVPN, SSH and AmneziaWG servers.
 - **To cut a release:** on `dev`, give `release/notes.json` a **new `id`**, a
   `priority` (`optional` | `recommended` | `important` | `critical`), and `fa` +
   `en` text; then fast-forward merge `dev` → `main` and push. An unchanged `id` is

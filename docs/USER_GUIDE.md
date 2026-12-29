@@ -21,7 +21,8 @@ A step‑by‑step guide to installing and using TunnelLock. Persian: [USER_GUID
 Open the **briefcase‑badged** TunnelLock → **Servers**.
 
 - **V2Ray / Xray:** copy a `vless://`, `vmess://`, `trojan://` or `ss://` link and tap **From clipboard**. Subscription links, QR codes, and a full Xray JSON config are also supported.
-- **OpenVPN:** tap **OpenVPN file** and open your `.ovpn` (or paste its text). Certificates/keys must be inline; TAP mode isn't supported. If the server needs a username/password you'll be asked; it's stored only inside the secure space.
+- **Amnezia / WireGuard:** in the AmneziaVPN app share a connection from your own server and copy the key (`vpn://…`), then tap **From clipboard**; or scan its QR codes, or open a `.conf` / `.vpn` file with **Config file**. AmneziaWG (up to 3.1), WireGuard, OpenVPN and XRay keys work. Amnezia Free and Premium keys work only in Amnezia's own app.
+- **OpenVPN:** tap **Config file** and open your `.ovpn` (or paste its text). Certificates/keys must be inline; TAP mode isn't supported. If the server needs a username/password you'll be asked; it's stored only inside the secure space.
 - **SSH:** tap **SSH server** and enter host, port, username, and password and/or private key — or paste an `ssh://user:pass@host:port?transport=...#name` link. Transport can be direct, TLS/SSL, WebSocket, or WebSocket+TLS (for servers behind a CDN). The server's host key is remembered on first connect (trust‑on‑first‑use).
 
 ## 4. Connect
@@ -41,7 +42,7 @@ Tap the big **Connect** button. The tunnel comes up and your protected apps go o
 In the Apps section, tap an app and choose **This app's server**. Default for all apps is the main server.
 
 - The app then reaches the internet (and its DNS) **only** through its own server. If that server is down, the app has no internet and never falls back to the main server.
-- Each app's server must be a V2Ray link (not OpenVPN or a full JSON config), and this needs Android 10+.
+- Each app's server must be a V2Ray link (not OpenVPN, SSH, AmneziaWG or a full JSON config), and this needs Android 10+.
 
 ## 7. Fake GPS (whole phone)
 

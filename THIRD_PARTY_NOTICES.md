@@ -10,6 +10,9 @@ Full license texts are available from the upstream projects.
 |-----------|----------|---------|--------|
 | **Xray-core** (via [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite), `libv2ray.aar`) | VLESS/VMess/Trojan/Shadowsocks transport | MPL-2.0 | Prebuilt `.aar` pinned in `.github/workflows/build.yml` (`XRAY_LIB_VERSION` + SHA-256). |
 | **OpenVPN** | OpenVPN engine (native binary) | GPL-2.0 (with the OpenSSL linking exception) | Built from pinned upstream source by `native/build-openvpn.sh`. The exact version and build steps are in that script; the corresponding source is therefore available to every recipient, as GPL-2.0 requires. |
+| **amneziawg-go** ([amnezia-vpn](https://github.com/amnezia-vpn/amneziawg-go), a fork of wireguard-go) | AmneziaWG and WireGuard engine (native binary) | MIT | Go module pinned by `native/awg/go.mod` and `go.sum`, built by `native/build-awg.sh`. |
+| **gVisor** (`gvisor.dev/gvisor`) | Network stack inside that binary | Apache-2.0 | Same. |
+| **Go standard library, `golang.org/x/*`, `github.com/google/btree`** | Same binary | BSD-3-Clause / Apache-2.0 | Same. |
 | **JSch** ([mwiede fork](https://github.com/mwiede/jsch)) | SSH transport | BSD-3-Clause-style (JSch license) | Maven Central. |
 | **Bouncy Castle** (`bcprov-jdk18on`) | Ed25519 / Curve25519 / ChaCha20 for SSH | Bouncy Castle License (MIT-style) | Maven Central. |
 | **osmdroid** (`osmdroid-android`) | OpenStreetMap map for the fake-location picker | Apache-2.0 | Maven Central. |

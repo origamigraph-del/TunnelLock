@@ -1,5 +1,7 @@
 package app.tunnellock.core.parser
 
+import app.tunnellock.core.amnezia.AmneziaKey
+import app.tunnellock.core.amnezia.WireGuardConfig
 import app.tunnellock.core.model.Protocol
 import app.tunnellock.core.model.ServerProfile
 import app.tunnellock.core.model.StreamConfig
@@ -8,7 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Base64
 
-class ParseException(message: String) : Exception(message)
+open class ParseException(message: String) : Exception(message)
 
 /** A parsed server plus the exact text it came from (kept so it can be stored and shared again). */
 data class ParsedServer(val profile: ServerProfile, val source: String)
@@ -18,13 +20,16 @@ data class ParseReport(val servers: List<ParsedServer>, val skipped: Map<String,
 
 /**
  * Parses share links (vless://, vmess://, trojan://, ss://), full Xray JSON
- * configs, OpenVPN .ovpn files and subscription bodies into [ServerProfile]s.
+ * configs, OpenVPN .ovpn files, WireGuard / AmneziaWG .conf files, AmneziaVPN keys
+ * (vpn://) and subscription bodies into [ServerProfile]s.
  */
 object LinkParser {
 
-    /** Parses a single link, a single Xray JSON object, or a whole .ovpn file. */
+    /** Parses a single link, a single Xray JSON object, or a whole .ovpn or .conf file. */
     fun parse(text: String): ServerProfile {
         val input = text.trim()
+        if (AmneziaKey.looksLikeKey(input)) return AmneziaKey.parse(input).first().profile
+        if (WireGuardConfig.looksLikeConf(input)) return WireGuardConfig.parse(input)
         if (input.startsWith("{")) return parseCustomJson(input)
         if (OpenVpnConfig.looksLikeOvpn(input)) return OpenVpnConfig.parse(input)
         val scheme = input.substringBefore("://", "").lowercase()
@@ -54,7 +59,10 @@ object LinkParser {
     fun parseReport(text: String): ParseReport {
         val input = text.trim().removePrefix("\uFEFF")
         if (input.isEmpty()) return ParseReport(emptyList(), emptyMap())
-        // An .ovpn file is one server, not one per line.
+        // A key may have been broken over several lines on its way here.
+        if (AmneziaKey.looksLikeKey(input) && !input.substringAfter("://").contains("://")) return ParseReport(AmneziaKey.parse(input), emptyMap())
+        // A .conf or .ovpn file is one server, not one per line.
+        if (WireGuardConfig.looksLikeConf(input)) return ParseReport(listOf(ParsedServer(WireGuardConfig.parse(input), input)), emptyMap())
         if (OpenVpnConfig.looksLikeOvpn(input)) return ParseReport(listOf(ParsedServer(OpenVpnConfig.parse(input), input)), emptyMap())
         if (input.startsWith("[")) {
             val array = try {
@@ -79,7 +87,9 @@ object LinkParser {
         val servers = mutableListOf<ParsedServer>()
         val skipped = linkedMapOf<String, Int>()
         body.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.forEach { line ->
-            val parsed = runCatching { ParsedServer(parse(line), line) }.getOrNull()
+            val parsed = runCatching {
+                if (AmneziaKey.looksLikeKey(line)) AmneziaKey.parse(line) else listOf(ParsedServer(parse(line), line))
+            }.getOrNull()
             if (parsed != null) {
                 servers += parsed
             } else {

@@ -29,6 +29,9 @@
     <string name="msg_nothing_to_import">Nothing to import.</string>
     <string name="msg_import_failed">Could not read the link. %1$s</string>
     <string name="msg_imported">Added %1$d server(s).</string>
+    <string name="msg_amnezia_subscription">This is an Amnezia Free or Premium key, which works only in the AmneziaVPN app itself. Use a connection key or .conf file from your own server.</string>
+    <string name="msg_amnezia_admin">This key gives full access to the server itself, not a connection. In AmneziaVPN\'s Share screen, make a connection key for a user and add that.</string>
+    <string name="msg_amnezia_protocol">This key\'s protocol is not supported. In AmneziaVPN, make a key for AmneziaWG, WireGuard, OpenVPN or XRay.</string>
     <string name="msg_subscription_empty">Subscription “%1$s” had no servers.</string>
     <string name="msg_subscription_updated">Subscription “%1$s” updated (%2$d servers).</string>
     <string name="msg_subscription_failed">Fetching subscription “%1$s” failed: %2$s</string>
@@ -148,7 +151,7 @@
     <string name="apps_server_missing">Its server was deleted, no internet</string>
     <string name="apps_server_openvpn">The main server is OpenVPN right now: while it is, apps with their own server have no internet.</string>
     <string name="apps_server_old_android">This needs Android 10 or newer; on this phone apps with their own server have no internet.</string>
-    <string name="apps_server_none">This needs another V2Ray server (OpenVPN servers and whole JSON configs cannot be used).</string>
+    <string name="apps_server_none">This needs another V2Ray server (OpenVPN, SSH and AmneziaWG servers and whole JSON configs cannot be used).</string>
     <string name="apps_never_pause_badge">Always opens</string>
     <string name="apps_remove_from_space">Remove from secure space</string>
     <string name="dialog_close">Close</string>
@@ -171,9 +174,10 @@
     <string name="error_ssh_login">The SSH server rejected the username, password or key. Edit it in Servers.</string>
     <string name="error_ssh_hostkey">The SSH server\'s host key changed: a different server answered (someone may be in between). Not connected. If you changed the server yourself, edit and save it (or delete and add it again) so the new key is accepted.</string>
     <string name="error_ssh_start">SSH did not connect: %1$s</string>
+    <string name="error_awg_start">AmneziaWG did not start: %1$s</string>
     <string name="error_openvpn_stuck">The server answered, but the connection got stuck halfway. This usually means your internet filters OpenVPN; try a V2Ray server.</string>
     <string name="error_openvpn_no_answer">The OpenVPN server does not answer at all: the config\'s address, port or key is wrong, the server is down, or it is blocked.</string>
-    <string name="servers_ovpn_file">OpenVPN file</string>
+    <string name="servers_file">Config file</string>
     <string name="ovpn_login_title">OpenVPN login</string>
     <string name="ovpn_login_hint">The username and password are stored only in this app, inside the secure space.</string>
     <string name="ovpn_username">Username</string>
@@ -301,10 +305,11 @@
     <string name="servers_manual">Added by hand</string>
     <string name="servers_add">Add server</string>
     <string name="servers_options">Options for %1$s</string>
-    <string name="servers_paste_hint">Copy a vless, vmess, trojan or ss link and tap this.</string>
+    <string name="servers_paste_hint">Copy a vless, vmess, trojan or ss link, or an AmneziaVPN key (starts with vpn://), and tap this.</string>
     <string name="servers_scan_hint">With the camera</string>
+    <string name="servers_scan_more">Read %1$d of %2$d parts. Point the camera at the next code.</string>
     <string name="servers_subscription_hint">Many servers from one link, updated automatically</string>
-    <string name="servers_ovpn_hint">An .ovpn file</string>
+    <string name="servers_file_hint">.ovpn, .conf (WireGuard, AmneziaWG) or .vpn</string>
     <string name="servers_ssh_hint">Address, username and password or key</string>
     <string name="servers_text_hint">Several links or a JSON config</string>
     <string name="apps_count">%1$d apps</string>
@@ -321,7 +326,7 @@
     <string name="apps_install_title">Install permission needed</string>
     <string name="apps_server_main_named">Main server (%1$s)</string>
     <string name="apps_server_title">Server for %1$s</string>
-    <string name="apps_server_limits">OpenVPN servers and whole JSON configs can\'t be picked for a single app.</string>
+    <string name="apps_server_limits">OpenVPN, SSH and AmneziaWG servers and whole JSON configs can\'t be picked for a single app.</string>
     <string name="settings_section_connection">Connection</string>
     <string name="settings_section_protection">Protection</string>
     <string name="settings_section_battery">Battery</string>
@@ -329,7 +334,7 @@
     <string name="settings_mock_location_none">No location (blocked)</string>
     <string name="setup_title">Apps that only get internet through the VPN</string>
     <string name="setup_step1_desc">Confirm Android\'s screens. TunnelLock then opens inside the secure space (with the briefcase).</string>
-    <string name="setup_step2_desc">There, add a V2Ray link, a subscription, OpenVPN or SSH.</string>
+    <string name="setup_step2_desc">There, add a V2Ray link, a subscription, OpenVPN, Amnezia or SSH.</string>
     <string name="setup_step3_desc">Add apps from the outer TunnelLock (without the briefcase).</string>
     <string name="setup_cannot_create_desc">There is probably already a work profile (e.g. Shelter, Island or a company profile). A phone allows only one; remove it under Settings › Accounts and try again.</string>
     <string name="hub_ready">The secure space is ready</string>

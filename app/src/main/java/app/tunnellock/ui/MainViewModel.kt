@@ -12,7 +12,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.tunnellock.R
 import app.tunnellock.TunnelLockApp
+import app.tunnellock.core.amnezia.AmneziaKeyException
+import app.tunnellock.core.amnezia.AmneziaQr
+import app.tunnellock.core.amnezia.WireGuardConfig
 import app.tunnellock.core.model.Protocol
+import app.tunnellock.core.model.ServerProfile
 import app.tunnellock.core.openvpn.OpenVpnConfig
 import app.tunnellock.core.parser.LinkParser
 import app.tunnellock.core.parser.ParseException
@@ -27,6 +31,7 @@ import app.tunnellock.data.SubscriptionUpdater
 import app.tunnellock.data.UpdateChecker
 import app.tunnellock.strict.AppGate
 import app.tunnellock.strict.Policy
+import app.tunnellock.vpn.AwgTunnel
 import app.tunnellock.vpn.TunnelState
 import app.tunnellock.vpn.TunnelVpnService
 import app.tunnellock.vpn.XrayCore
@@ -38,7 +43,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -110,11 +117,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         val report = runCatching { LinkParser.parseReport(trimmed) }.getOrNull()
         if (report == null || report.servers.isEmpty()) {
+            val problem = runCatching { LinkParser.parse(trimmed) }.exceptionOrNull()
+            if (problem is AmneziaKeyException) {
+                AppLog.w("Import", "AmneziaVPN key not usable: ${problem.reason}")
+                say(
+                    when (problem.reason) {
+                        AmneziaKeyException.Reason.SUBSCRIPTION -> R.string.msg_amnezia_subscription
+                        AmneziaKeyException.Reason.ADMIN -> R.string.msg_amnezia_admin
+                        AmneziaKeyException.Reason.PROTOCOL -> R.string.msg_amnezia_protocol
+                    },
+                )
+                return
+            }
             val unsupported = report?.skipped?.filterKeys { it != "other" }
             val reason = if (!unsupported.isNullOrEmpty()) {
                 "unsupported: " + unsupported.entries.joinToString { "${it.key}×${it.value}" }
             } else {
-                runCatching { LinkParser.parse(trimmed); "" }.exceptionOrNull()?.message.orEmpty()
+                problem?.message.orEmpty()
             }
             AppLog.w("Import", "nothing imported: $reason")
             say(R.string.msg_import_failed, reason)
@@ -124,8 +143,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         say(R.string.msg_imported, count)
     }
 
-    /** Opens an .ovpn file picked by the user. */
-    fun importOvpnFile(uri: Uri) {
+    private val qrSeries = AmneziaQr()
+
+    /** The user opened the scanner: codes read before belong to something else. */
+    fun startQr() = qrSeries.reset()
+
+    /**
+     * A scanned code. An AmneziaVPN key takes several: returns what to tell the user while
+     * more are needed, else null.
+     */
+    fun importQr(text: String): String? = when (val result = qrSeries.add(text)) {
+        AmneziaQr.Result.NotPart -> null.also { importText(text) }
+        is AmneziaQr.Result.Complete -> null.also { importText(result.key) }
+        is AmneziaQr.Result.Incomplete -> app.getString(R.string.servers_scan_more, result.scanned, result.total)
+    }
+
+    /** Opens a config file picked by the user: .ovpn, .conf (WireGuard, AmneziaWG), .vpn (AmneziaVPN) or links. */
+    fun importFile(uri: Uri) {
         viewModelScope.launch {
             val file = withContext(Dispatchers.IO) {
                 runCatching {
@@ -138,16 +172,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             val n = input.read(buffer)
                             if (n < 0) break
                             out.write(buffer, 0, n)
-                            if (out.size() > MAX_OVPN_BYTES) throw IOException("file is too large for an .ovpn")
+                            if (out.size() > MAX_CONFIG_BYTES) throw IOException("the file is too large for a config")
                         }
                         out.toString(Charsets.UTF_8.name())
                     } ?: throw IOException("cannot open the file")
-                    name?.substringBeforeLast('.') to text
+                    name to text
                 }
             }
-            file.onSuccess { (name, text) -> importOvpn(text, name) }
+            file.onSuccess { (fileName, text) ->
+                val name = fileName?.substringBeforeLast('.')
+                when {
+                    OpenVpnConfig.looksLikeOvpn(text) || fileName?.endsWith(".ovpn", ignoreCase = true) == true -> importOvpn(text, name)
+                    WireGuardConfig.looksLikeConf(text) -> importConf(text, name)
+                    else -> importText(text)
+                }
+            }
                 .onFailure { say(R.string.msg_file_read_failed, it.message.orEmpty()) }
         }
+    }
+
+    private fun importConf(text: String, name: String?) {
+        val parsed = try {
+            ParsedServer(WireGuardConfig.parse(text, name), text.trim())
+        } catch (e: ParseException) {
+            AppLog.w("Import", "WireGuard config not usable: ${e.message}")
+            say(R.string.msg_import_failed, e.message.orEmpty())
+            return
+        }
+        say(R.string.msg_imported, store.addServers(listOf(parsed)))
     }
 
     private fun importOvpn(text: String, name: String?) {
@@ -270,6 +322,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             profile.protocol == Protocol.OPENVPN -> if (profile.method == "tcp") tcpDelay(profile.address, profile.port) else null
                             // SSH runs outside Xray: the server answering on its port is what can be measured.
                             profile.protocol == Protocol.SSH -> tcpDelay(profile.address, profile.port)
+                            profile.protocol == Protocol.AMNEZIAWG -> awgDelay(server, profile)
                             else -> {
                                 val config = XrayConfigBuilder.build(profile, CoreOptions(useTun = false))
                                 XrayCore.testServer(app, config, "https://www.gstatic.com/generate_204")
@@ -306,6 +359,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun deleteSubscription(sub: Subscription) = store.removeSubscription(sub.id)
 
+    /** One at a time: each test runs a whole connection of its own. */
+    private val awgTest = Mutex()
+
+    /**
+     * Connects and measures a request through the server; null when it cannot be measured.
+     * Not for the server in use: the server knows a client by its key, so a second
+     * connection with the same one would take the first one's place.
+     */
+    private suspend fun awgDelay(server: StoredServer, profile: ServerProfile): Long? = awgTest.withLock {
+        if (store.selectedId.value == server.id && status.value.phase.isActive) return@withLock null
+        val tunnel = AwgTunnel(app)
+        try {
+            val bridge = tunnel.start(profile)
+            if (!tunnel.awaitHandshake(AWG_TEST_TIMEOUT_MS)) return@withLock -1L
+            val socks = ServerProfile(server.name, Protocol.SOCKS, "127.0.0.1", bridge.port, secret = bridge.password, username = bridge.user)
+            XrayCore.testServer(app, XrayConfigBuilder.build(socks, CoreOptions(useTun = false)), "https://www.gstatic.com/generate_204")
+        } catch (e: IOException) {
+            AppLog.w("Servers", "AmneziaWG test: ${e.message}")
+            -1L
+        } finally {
+            tunnel.stop()
+        }
+    }
+
     private fun tcpDelay(host: String, port: Int): Long = runCatching {
         val start = System.nanoTime()
         Socket().use { it.connect(InetSocketAddress(host, port), 5_000) }
@@ -313,7 +390,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.getOrDefault(-1L)
 
     private companion object {
-        const val MAX_OVPN_BYTES = 1_000_000
+        const val MAX_CONFIG_BYTES = 1_000_000
+        const val AWG_TEST_TIMEOUT_MS = 8_000L
     }
 
     // ---- apps --------------------------------------------------------------

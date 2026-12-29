@@ -3,11 +3,12 @@
 The emulator test puts it into the app's data directory instead of typing the
 servers in through the screens.
 
-usage: prefs.py <xray link file> <client.ovpn> <selected: xray|ovpn> <openvpn password>
+usage: prefs.py <xray link file> <client.ovpn> <selected: xray|ovpn|ssh-...|awg...> <openvpn password>
                 [<second xray link file> [<package on the second server>]] > tunnellock.xml
 """
 import json
 import os
+import re
 import sys
 from xml.sax.saxutils import escape
 
@@ -44,6 +45,12 @@ for server_id, link, address, login_password in (
     servers.append(
         {"id": server_id, "name": server_id, "link": link, "protocol": "SSH", "address": address, "username": "e2essh", "password": login_password}
     )
+
+# An AmneziaWG server, and the same with a wrong key: the server never answers that one.
+awg_conf = open(os.path.join(os.path.dirname(sys.argv[2]), "client-awg.conf")).read()
+awg_wrong = re.sub(r"PublicKey = \S+", "PublicKey = " + "A" * 43 + "=", awg_conf)
+for server_id, link in (("awg", awg_conf), ("awg-wrong", awg_wrong)):
+    servers.append({"id": server_id, "name": server_id, "link": link, "protocol": "AmneziaWG", "address": "10.0.2.2:55424"})
 
 app_servers = {}
 if xray_b_link:

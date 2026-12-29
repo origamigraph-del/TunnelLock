@@ -40,6 +40,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -90,12 +91,20 @@ fun ServersScreen(vm: MainViewModel) {
     var toDelete by remember { mutableStateOf<StoredServer?>(null) }
     var subToDelete by remember { mutableStateOf<Subscription?>(null) }
 
+    // An AmneziaVPN key is a series of codes: the scanner opens again until all are read.
+    var scanMore by remember { mutableStateOf<String?>(null) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
-        result.contents?.let(vm::importText)
+        scanMore = result.contents?.let(vm::importQr)
     }
-    // .ovpn files have no reliable MIME type, so any file can be picked.
-    val ovpnPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let(vm::importOvpnFile)
+    LaunchedEffect(scanMore) {
+        scanMore?.let { prompt ->
+            scanMore = null
+            scanner.launch(scanOptions(prompt))
+        }
+    }
+    // Config files have no reliable MIME type, so any file can be picked.
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(vm::importFile)
     }
 
     Box(Modifier.fillMaxSize().background(tl.bg)) {
@@ -159,16 +168,11 @@ fun ServersScreen(vm: MainViewModel) {
                 if (text.isNullOrBlank()) showPaste = true else vm.importText(text)
             },
             onScan = {
-                scanner.launch(
-                    ScanOptions()
-                        .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                        .setBeepEnabled(false)
-                        .setOrientationLocked(false)
-                        .setPrompt(""),
-                )
+                vm.startQr()
+                scanner.launch(scanOptions(""))
             },
             onSubscription = { showSubscription = true },
-            onOvpn = { ovpnPicker.launch(arrayOf("*/*")) },
+            onFile = { filePicker.launch(arrayOf("*/*")) },
             onSsh = vm::newSsh,
             onText = { showPaste = true },
         )
@@ -391,7 +395,7 @@ private fun AddServerSheet(
     onPaste: () -> Unit,
     onScan: () -> Unit,
     onSubscription: () -> Unit,
-    onOvpn: () -> Unit,
+    onFile: () -> Unit,
     onSsh: () -> Unit,
     onText: () -> Unit,
 ) {
@@ -416,11 +420,17 @@ private fun AddServerSheet(
         SheetRow(TunnelIcons.Link, stringResource(R.string.servers_subscription), stringResource(R.string.servers_subscription_hint)) {
             pick(onSubscription)
         }
-        SheetRow(TunnelIcons.File, stringResource(R.string.servers_ovpn_file), stringResource(R.string.servers_ovpn_hint)) { pick(onOvpn) }
+        SheetRow(TunnelIcons.File, stringResource(R.string.servers_file), stringResource(R.string.servers_file_hint)) { pick(onFile) }
         SheetRow(TunnelIcons.Terminal, stringResource(R.string.servers_ssh), stringResource(R.string.servers_ssh_hint)) { pick(onSsh) }
         SheetRow(TunnelIcons.Text, stringResource(R.string.servers_text), stringResource(R.string.servers_text_hint)) { pick(onText) }
     }
 }
+
+private fun scanOptions(prompt: String) = ScanOptions()
+    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+    .setBeepEnabled(false)
+    .setOrientationLocked(false)
+    .setPrompt(prompt)
 
 @Composable
 private fun SheetRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) =

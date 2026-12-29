@@ -181,6 +181,8 @@ class TunnelVpnService : VpnService() {
         }
     }
 
+    private val awg by lazy { AwgTunnel(this) }
+
     private val batteryLog by lazy { BatteryLog(this) }
 
     /** Health checks since the last battery sample (each one wakes the radio). */
@@ -365,6 +367,7 @@ class TunnelVpnService : VpnService() {
         XrayCore.stop()
         openVpn.kill()
         ssh.stop()
+        awg.stop()
         closeTun()
         // Apps are not paused here: someone may be using one. Lockdown cuts their internet.
         TunnelState.update { it.copy(phase = Phase.OFF, connectedSince = null) }
@@ -446,6 +449,10 @@ class TunnelVpnService : VpnService() {
             startSshSession(server, profile, cutOff, mode, pauseOnFailure)
             return
         }
+        if (profile.protocol == Protocol.AMNEZIAWG) {
+            startAwgSession(server, profile, cutOff, mode, pauseOnFailure)
+            return
+        }
         if (profile.protocol == Protocol.OPENVPN) {
             if (ensureTun() == null) {
                 setStatus { it.copy(phase = Phase.OFF, connectedSince = null, error = getString(R.string.error_vpn_permission)) }
@@ -509,6 +516,25 @@ class TunnelVpnService : VpnService() {
         }
     }
 
+    /** An AmneziaWG or WireGuard server: like SSH, its own process serves a local proxy for Xray. */
+    private fun startAwgSession(server: StoredServer, profile: ServerProfile, cutOff: Set<String>, mode: SessionMode, pauseOnFailure: Boolean) {
+        val fd = ensureTun(fresh = openVpnTun != null, excluded = cutOff)
+        if (fd == null) {
+            setStatus { it.copy(phase = Phase.OFF, connectedSince = null, error = getString(R.string.error_vpn_permission)) }
+            return
+        }
+        val bridge = try {
+            awg.start(profile)
+        } catch (e: Exception) {
+            AppLog.w(TAG, "AmneziaWG did not start: ${e.message}")
+            enterGuard(getString(R.string.error_awg_start, e.message.orEmpty()), pauseOnFailure)
+            return
+        }
+        val socks = ServerProfile(server.name, Protocol.SOCKS, "127.0.0.1", bridge.port, secret = bridge.password, username = bridge.user)
+        val config = xrayConfig(socks, log = true)
+        session = scope.launch { runSession(server, config, fd, mode, pauseOnFailure) }
+    }
+
     private fun sshError(problem: java.io.IOException): String = when (problem) {
         is SshTunnel.LoginException -> getString(R.string.error_ssh_login)
         is SshTunnel.HostKeyException -> getString(R.string.error_ssh_hostkey)
@@ -521,6 +547,7 @@ class TunnelVpnService : VpnService() {
         session?.cancelAndJoin()
         session = null
         XrayCore.stop()
+        awg.stop()
         openVpn.stop()
         openVpnEvents = null
     }
@@ -569,6 +596,8 @@ class TunnelVpnService : VpnService() {
                     if (next != null) {
                         server = next.first
                         config = next.second
+                        // The others are Xray servers: an AmneziaWG connection is not used again.
+                        awg.stop()
                         tried += server.link
                         failures = 0
                         backoff = 1_000L
@@ -611,7 +640,7 @@ class TunnelVpnService : VpnService() {
         val candidates = store.servers.value
             .filter { it.link !in exclude }
             .sortedWith(compareBy({ latencyRank(it.latencyMs) }, { it.latencyMs ?: Long.MAX_VALUE }))
-            // Only Xray servers: OpenVPN servers cannot be tested side by side.
+            // Only Xray servers: the others cannot be tested side by side.
             .mapNotNull { server -> store.profileOf(server)?.takeIf { it.protocol.isXray }?.let { server to it } }
             .take(FAILOVER_CANDIDATES)
         if (candidates.isEmpty()) return null
@@ -657,7 +686,7 @@ class TunnelVpnService : VpnService() {
      * connection's app. Otherwise those apps are cut off.
      */
     private fun routesPossible(main: ServerProfile): Boolean =
-        Build.VERSION.SDK_INT >= 29 && (main.protocol == Protocol.SSH || XrayConfigBuilder.canCarryAppRoutes(main))
+        Build.VERSION.SDK_INT >= 29 && (main.protocol.isBridged || XrayConfigBuilder.canCarryAppRoutes(main))
 
     /** Apps with their own server, grouped by server. Empty when every app uses the main server. */
     private fun appRoutes(): List<AppRoute> {

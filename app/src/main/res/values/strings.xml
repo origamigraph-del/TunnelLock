@@ -33,6 +33,9 @@
     <string name="msg_nothing_to_import">متنی برای وارد کردن نیست.</string>
     <string name="msg_import_failed">لینک قابل خواندن نیست. %1$s</string>
     <string name="msg_imported">%1$d سرور اضافه شد.</string>
+    <string name="msg_amnezia_subscription">این کلید اشتراک Amnezia Free یا Premium است و فقط در خود برنامهٔ AmneziaVPN کار می‌کند. از سرور شخصی، کلید اتصال یا فایل ‎.conf بگیرید.</string>
+    <string name="msg_amnezia_admin">این کلید دسترسی کامل به خود سرور است، نه کلید اتصال. در AmneziaVPN بخش اشتراک‌گذاری، برای یک کاربر کلید اتصال بسازید و همان را وارد کنید.</string>
+    <string name="msg_amnezia_protocol">پروتکل این کلید پشتیبانی نمی‌شود. در AmneziaVPN برای AmneziaWG، WireGuard، OpenVPN یا XRay کلید بسازید.</string>
     <string name="msg_subscription_empty">اشتراک «%1$s» سروری نداشت.</string>
     <string name="msg_subscription_updated">اشتراک «%1$s» به‌روز شد (%2$d سرور).</string>
     <string name="msg_subscription_failed">دریافت اشتراک «%1$s» ناموفق بود: %2$s</string>
@@ -159,7 +162,7 @@
     <string name="apps_server_missing">سرورش حذف شده، اینترنت ندارد</string>
     <string name="apps_server_openvpn">سرور اصلی الان OpenVPN است: تا وقتی همین است، اپ‌هایی که سرور جدا دارند اینترنت ندارند.</string>
     <string name="apps_server_old_android">این قابلیت اندروید ۱۰ یا بالاتر لازم دارد؛ روی این گوشی اپ‌هایی که سرور جدا دارند اینترنت ندارند.</string>
-    <string name="apps_server_none">برای این کار یک سرور V2Ray دیگر هم لازم است (سرورهای OpenVPN و کانفیگ‌های کامل JSON نمی‌شوند).</string>
+    <string name="apps_server_none">برای این کار یک سرور V2Ray دیگر هم لازم است (سرورهای OpenVPN، SSH، AmneziaWG و کانفیگ‌های کامل JSON نمی‌شوند).</string>
     <string name="apps_never_pause_badge">همیشه باز</string>
     <string name="apps_remove_from_space">حذف از فضای امن</string>
     <string name="dialog_close">بستن</string>
@@ -182,9 +185,10 @@
     <string name="error_ssh_login">سرور SSH نام کاربری، رمز یا کلید را نپذیرفت. از بخش سرورها ویرایش کنید.</string>
     <string name="error_ssh_hostkey">کلید سرور SSH عوض شده: سرور دیگری جواب داده (ممکن است کسی وسط راه باشد). وصل نشد. اگر خودتان سرور را عوض کرده‌اید، سرور را ویرایش و ذخیره کنید (یا حذف و دوباره اضافه کنید) تا کلید تازه پذیرفته شود.</string>
     <string name="error_ssh_start">SSH وصل نشد: %1$s</string>
+    <string name="error_awg_start">AmneziaWG اجرا نشد: %1$s</string>
     <string name="error_openvpn_stuck">سرور جواب داد ولی اتصال وسط راه گیر کرد. معمولاً یعنی اینترنت شما OpenVPN را فیلتر می‌کند؛ سرور V2Ray را امتحان کنید.</string>
     <string name="error_openvpn_no_answer">سرور OpenVPN هیچ جوابی نمی‌دهد: آدرس، پورت یا کلید کانفیگ اشتباه است، سرور خاموش است یا مسدود شده.</string>
-    <string name="servers_ovpn_file">فایل OpenVPN</string>
+    <string name="servers_file">فایل کانفیگ</string>
     <string name="ovpn_login_title">ورود OpenVPN</string>
     <string name="ovpn_login_hint">نام کاربری و رمز فقط در همین برنامه داخل فضای امن ذخیره می‌شوند.</string>
     <string name="ovpn_username">نام کاربری</string>
@@ -312,10 +316,11 @@
     <string name="servers_manual">سرورهای دستی</string>
     <string name="servers_add">افزودن سرور</string>
     <string name="servers_options">گزینه‌های %1$s</string>
-    <string name="servers_paste_hint">لینک vless، vmess، trojan یا ss را کپی کنید و همین را بزنید.</string>
+    <string name="servers_paste_hint">لینک vless، vmess، trojan یا ss، یا کلید AmneziaVPN (با vpn:// شروع می‌شود) را کپی کنید و همین را بزنید.</string>
     <string name="servers_scan_hint">با دوربین</string>
+    <string name="servers_scan_more">بخش %1$d از %2$d خوانده شد. دوربین را روی کد بعدی نگه دارید.</string>
     <string name="servers_subscription_hint">چند سرور با یک لینک، با به‌روزرسانی خودکار</string>
-    <string name="servers_ovpn_hint">فایل .ovpn</string>
+    <string name="servers_file_hint">‏.ovpn، ‏.conf (WireGuard و AmneziaWG) یا ‏.vpn</string>
     <string name="servers_ssh_hint">آدرس، نام کاربری و رمز یا کلید</string>
     <string name="servers_text_hint">چند لینک یا کانفیگ JSON</string>
     <string name="apps_count">%1$d اپ</string>
@@ -332,7 +337,7 @@
     <string name="apps_install_title">اجازهٔ نصب لازم است</string>
     <string name="apps_server_main_named">سرور اصلی (%1$s)</string>
     <string name="apps_server_title">سرور %1$s</string>
-    <string name="apps_server_limits">سرورهای OpenVPN و کانفیگ‌های کامل JSON را نمی‌شود برای یک اپ جدا انتخاب کرد.</string>
+    <string name="apps_server_limits">سرورهای OpenVPN، SSH، AmneziaWG و کانفیگ‌های کامل JSON را نمی‌شود برای یک اپ جدا انتخاب کرد.</string>
     <string name="settings_section_connection">اتصال</string>
     <string name="settings_section_protection">محافظت</string>
     <string name="settings_section_battery">باتری</string>
@@ -340,7 +345,7 @@
     <string name="settings_mock_location_none">بدون موقعیت (مسدود)</string>
     <string name="setup_title">اپ‌هایی که فقط با VPN اینترنت دارند</string>
     <string name="setup_step1_desc">مراحل اندروید را تأیید کنید. TunnelLock داخل فضای امن (با آیکون کیف) باز می‌شود.</string>
-    <string name="setup_step2_desc">آنجا لینک V2Ray، اشتراک، OpenVPN یا SSH را وارد کنید.</string>
+    <string name="setup_step2_desc">آنجا لینک V2Ray، اشتراک، OpenVPN، Amnezia یا SSH را وارد کنید.</string>
     <string name="setup_step3_desc">اپ‌ها را از TunnelLock بیرونی (بدون آیکون کیف) اضافه کنید.</string>
     <string name="setup_cannot_create_desc">احتمالاً از قبل یک پروفایل کاری (مثلاً Shelter، Island یا پروفایل شرکت) وجود دارد. هر گوشی فقط یکی می‌پذیرد؛ آن را از تنظیمات › حساب‌ها حذف کنید و دوباره امتحان کنید.</string>
     <string name="hub_ready">فضای امن آماده است</string>

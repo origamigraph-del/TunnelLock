@@ -8,9 +8,10 @@
 #   e2e/servers.sh start|stop openvpn    OpenVPN on UDP 1194, login e2e / $OVPN_PASSWORD
 #   e2e/servers.sh start|stop ssh        SSH (user e2essh / $SSH_PASSWORD) on 2222, in TLS on 2443,
 #                                        over WebSocket (GET /ssh) on 2280
+#   e2e/servers.sh start|stop awg        AmneziaWG 3.1 on UDP 55424
 #   e2e/servers.sh new-hostkeys ssh      restart SSH with new host keys (a different server)
 #
-# Client configs end up in e2e/out: xray.link, xray-b.link and client.ovpn.
+# Client configs end up in e2e/out: xray.link, xray-b.link, client.ovpn and client-awg.conf.
 set -euo pipefail
 
 OUT=$(cd "$(dirname "$0")" && pwd)/out
@@ -71,6 +72,38 @@ start_openvpn() {
 stop_openvpn() {
     [ -f "$OUT/openvpn.pid" ] && sudo kill "$(sudo cat "$OUT/openvpn.pid")" 2>/dev/null || true
     sudo rm -f "$OUT/openvpn.pid"
+}
+
+# Runs as root, in userspace: the runner's kernel has no AmneziaWG.
+start_awg() {
+    sudo mkdir -p /var/run/amneziawg
+    sudo bash -c "WG_PROCESS_FOREGROUND=1 LOG_LEVEL=error nohup '$OUT/gobin/amneziawg-go' awg0 >>'$OUT/awg.log' 2>&1 & echo \$! >'$OUT/awg.pid'"
+    for _ in 1 2 3 4 5 6 7 8 9 10; do sudo test -S /var/run/amneziawg/awg0.sock && break; sleep 0.5; done
+    quiet "AmneziaWG server settings" sudo python3 "$E2E/awg-server.py" configure "$OUT"
+    quiet "AmneziaWG address" sudo ip address add 10.9.0.1/24 dev awg0
+    quiet "AmneziaWG up" sudo ip link set awg0 mtu 1280 up
+}
+
+stop_awg() {
+    [ -f "$OUT/awg.pid" ] && sudo kill "$(sudo cat "$OUT/awg.pid")" 2>/dev/null || true
+    sudo rm -f "$OUT/awg.pid"
+    sleep 1
+}
+
+# The same version as the app's engine: the one native/awg/go.mod names. Needs the NAT set up below.
+setup_awg() {
+    local module=github.com/amnezia-vpn/amneziawg-go/v3 version
+    version=$(awk -v m="$module" '$1 == m {print $2}' "$E2E/../native/awg/go.mod")
+    GOBIN="$OUT/gobin" quiet "AmneziaWG server build" go install "$module@$version"
+    # Named after the module's last part, or "v3" with an older Go.
+    [ -f "$OUT/gobin/amneziawg-go" ] || mv "$OUT/gobin/v3" "$OUT/gobin/amneziawg-go"
+    quiet "AmneziaWG keys" python3 "$E2E/awg-server.py" keys "$OUT"
+    local iface
+    iface=$(ip route show default | awk '{print $5; exit}')
+    quiet "AmneziaWG NAT" sudo iptables -t nat -A POSTROUTING -s 10.9.0.0/24 -o "$iface" -j MASQUERADE
+    quiet "AmneziaWG forward out" sudo iptables -I FORWARD 1 -s 10.9.0.0/24 -j ACCEPT
+    quiet "AmneziaWG forward in" sudo iptables -I FORWARD 1 -d 10.9.0.0/24 -j ACCEPT
+    start_awg
 }
 
 ssh_host_keys() {
@@ -198,7 +231,8 @@ EOF
     } >"$OUT/client.ovpn"
     start_openvpn
     setup_ssh
-    echo "::notice title=Test servers::Xray on 10086/tcp and 10087/tcp, OpenVPN on 1194/udp, SSH on 2222/2443/2280 are running"
+    setup_awg
+    echo "::notice title=Test servers::Xray on 10086/tcp and 10087/tcp, OpenVPN on 1194/udp, SSH on 2222/2443/2280, AmneziaWG on 55424/udp are running"
 }
 
 case "${1:-} ${2:-}" in
@@ -211,6 +245,8 @@ case "${1:-} ${2:-}" in
     "stop openvpn") stop_openvpn ;;
     "start ssh") start_ssh ;;
     "stop ssh") stop_ssh ;;
+    "start awg") start_awg ;;
+    "stop awg") stop_awg ;;
     "new-hostkeys ssh") stop_ssh; ssh_host_keys; start_ssh ;;
-    *) echo "usage: $0 setup | start|stop xray|xray-b|openvpn|ssh | new-hostkeys ssh" >&2; exit 2 ;;
+    *) echo "usage: $0 setup | start|stop xray|xray-b|openvpn|ssh|awg | new-hostkeys ssh" >&2; exit 2 ;;
 esac

@@ -227,7 +227,7 @@ object XrayConfigBuilder {
             }
             Protocol.CUSTOM -> error("Custom profiles carry their own outbounds")
             Protocol.OPENVPN -> error("OpenVPN does not run on Xray")
-            Protocol.SSH -> error("SSH runs its own connection; Xray reaches it as SOCKS")
+            Protocol.SSH, Protocol.AMNEZIAWG -> error("${p.protocol.label} runs its own connection; Xray reaches it as SOCKS")
         }
         if (p.protocol != Protocol.SHADOWSOCKS && p.protocol != Protocol.SOCKS) {
             val stream = streamSettings(p.stream)

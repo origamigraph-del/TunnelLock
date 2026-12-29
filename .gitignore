@@ -17,9 +17,10 @@ signing/*.keystore
 signing/*.properties
 SIGNING_PASSWORD*
 
-# Built by CI from pinned sources (see native/build-openvpn.sh)
+# Built by CI from pinned sources (see native/build-openvpn.sh and native/build-awg.sh)
 native/work/
 native/out/
+native/out-awg/
 app/src/main/jniLibs/
 
 # Emulator test output (see e2e/)

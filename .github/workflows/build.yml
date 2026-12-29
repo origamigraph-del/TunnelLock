@@ -15,8 +15,9 @@ env:
   # Xray core for Android, built by the AndroidLibXrayLite project (same core v2rayNG uses).
   XRAY_LIB_VERSION: v26.12.22
   XRAY_LIB_SHA256: 6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0
-  # NDK used to build the OpenVPN binary.
+  # NDK used to build the OpenVPN and AmneziaWG binaries, and Go for the latter.
   NDK_VERSION: 27.2.12479018
+  GO_VERSION: 1.27.5
   # Password of the release keystore (repository secret).
   SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
   # Base64 of the release keystore (repository secret). The keystore is NOT committed;
@@ -77,11 +78,39 @@ jobs:
           path: native/out
           key: openvpn-${{ hashFiles('native/build-openvpn.sh') }}-ndk-${{ env.NDK_VERSION }}
 
-      - name: Add OpenVPN to the app
+      # AmneziaWG behind a SOCKS proxy (native/awg), its modules pinned by go.sum.
+      - name: Restore AmneziaWG binaries
+        id: awg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: native/out-awg
+          key: awg-${{ hashFiles('native/build-awg.sh', 'native/awg/**') }}-ndk-${{ env.NDK_VERSION }}-go-${{ env.GO_VERSION }}
+
+      - uses: actions/setup-go@v5
+        if: steps.awg-cache.outputs.cache-hit != 'true'
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Build AmneziaWG
+        if: steps.awg-cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" >/tmp/sdk.log 2>&1 \
+            || { echo "::error title=NDK install failed::$(tail -5 /tmp/sdk.log | tr '\n' ' ')"; exit 1; }
+          native/build-awg.sh "$ANDROID_HOME/ndk/${NDK_VERSION}" native/out-awg
+
+      - name: Save AmneziaWG binaries
+        if: steps.awg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/out-awg
+          key: awg-${{ hashFiles('native/build-awg.sh', 'native/awg/**') }}-ndk-${{ env.NDK_VERSION }}-go-${{ env.GO_VERSION }}
+
+      - name: Add OpenVPN and AmneziaWG to the app
         run: |
           mkdir -p app/src/main/jniLibs
-          cp -r native/out/. app/src/main/jniLibs/
-          ls -l app/src/main/jniLibs/*/libovpnexec.so
+          cp -r native/out/. native/out-awg/. app/src/main/jniLibs/
+          ls -l app/src/main/jniLibs/*/libovpnexec.so app/src/main/jniLibs/*/libawgexec.so
 
       - name: Provide signing keystore
         if: env.KEYSTORE_BASE64 != '' && hashFiles('signing/release.jks') == ''

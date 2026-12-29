@@ -412,11 +412,61 @@ else
 fi
 check_blocked "SSH host key change blocks" "$m"
 
+# ---- 5d. AmneziaWG: online, its process killed, the server down, a wrong key ------------
+
+awg_why() { applog | tail -n +"$(($1 + 1))" | grep -E "AmneziaWG|TunnelVpn" | tail -4 | cut -c1-160 | tr '\n' ' '; }
+awg_received() { sudo python3 "$ROOT/e2e/awg-server.py" received 2>/dev/null || echo 0; }
+awg_pid() { sh_ ps -A -o PID,NAME | awk '$2 ~ /libawgexec/ {print $1}'; }
+
+from=$(applines)
+start_with awg
+if wait_phase CONNECTED "$from" 120; then
+    pass "AmneziaWG connect" "connected to a 3.1 server"
+    r0=$(awg_received); m=$(mark); sleep 40; check_online "AmneziaWG online" "$m"
+    r1=$(awg_received)
+    if [ "$r1" -gt "$r0" ]; then pass "AmneziaWG through the server" "the server received $((r1 - r0)) bytes"; else fail "AmneziaWG through the server" "the server received nothing"; fi
+
+    # Its process dies: nothing may get out, and it comes back by itself.
+    pid=$(awg_pid); m=$(mark)
+    if [ "$(echo "$pid" | grep -c .)" = 1 ]; then
+        sh_ kill -9 "$pid"
+        sleep 45
+        leaks=$(verdicts "$m" 0 | grep -vcE '^(OK|BLOCKED)$' || true)
+        new=$(awg_pid)
+        if [ "$leaks" = 0 ] && [ -n "$new" ] && [ "$new" != "$pid" ]; then
+            pass "AmneziaWG process killed" "started again, no leak"
+        else
+            fail "AmneziaWG process killed" "leaks: $leaks, process now: ${new:-none}: $(awg_why "$from")"
+        fi
+        m=$(mark); sleep 25; check_online "AmneziaWG online after that" "$m"
+    else
+        fail "AmneziaWG process killed" "expected one process, found: ${pid:-none}"
+    fi
+
+    m=$(mark); from=$(applines)
+    "$ROOT/e2e/servers.sh" stop awg
+    sleep 60
+    check_blocked "AmneziaWG server down" "$m"
+    if applog | tail -n +"$((from + 1))" | grep -q -- "-> RECONNECTING"; then pass "AmneziaWG drop detected" "TunnelLock went to RECONNECTING"; else fail "AmneziaWG drop detected" "no RECONNECTING: $(awg_why "$from")"; fi
+    from=$(applines)
+    "$ROOT/e2e/servers.sh" start awg
+    if wait_phase CONNECTED "$from" 120; then pass "AmneziaWG reconnect" "connected again by itself"; else fail "AmneziaWG reconnect" "no CONNECTED within 120 s: $(awg_why "$from")"; fi
+else
+    fail "AmneziaWG connect" "no CONNECTED within 120 s: $(awg_why "$from")"
+fi
+
+m=$(mark); from=$(applines)
+start_with awg-wrong
+sleep 60
+check_blocked "AmneziaWG wrong key blocks" "$m"
+if applog | tail -n +"$((from + 1))" | grep -q -- "-> CONNECTED"; then fail "AmneziaWG wrong key" "connected with a wrong key"; else pass "AmneziaWG wrong key" "never connected"; fi
+
 # ---- 6. OpenVPN -----------------------------------------------------------------------
 
 from=$(applines)
 start_with ovpn
 if wait_phase CONNECTED "$from" 150; then pass "OpenVPN connect" "connected with username and password"; else fail "OpenVPN connect" "no CONNECTED within 150 s"; fi
+if [ -z "$(awg_pid)" ]; then pass "AmneziaWG process ends" "none left with another server"; else fail "AmneziaWG process ends" "still running"; fi
 m=$(mark); sleep 45; check_online "OpenVPN online" "$m"
 if sudo grep -q "e2e" "$OUT/openvpn-status.log" 2>/dev/null; then pass "OpenVPN server" "the server lists the emulator as a client"; else fail "OpenVPN server" "the client is not in the server's status"; fi
 

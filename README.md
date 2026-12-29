@@ -4,7 +4,7 @@
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
 [![Latest release](https://img.shields.io/github/v/release/origamigraph-del/TunnelLock?sort=semver)](https://github.com/origamigraph-del/TunnelLock/releases/latest)
 
-**A no-root Android app that forces the apps you choose to reach the internet _only_ through a VPN (V2Ray / Xray, OpenVPN, or SSH).** If the VPN drops for even a moment, those apps have no internet — but they are not closed, and they recover the instant the tunnel is back.
+**A no-root Android app that forces the apps you choose to reach the internet _only_ through a VPN (V2Ray / Xray, AmneziaWG / WireGuard, OpenVPN, or SSH).** If the VPN drops for even a moment, those apps have no internet — but they are not closed, and they recover the instant the tunnel is back.
 
 Think **Proxifier for Android, without root**: per-app routing, a real kill-switch enforced by Android itself, and optional device-wide fake GPS.
 
@@ -25,7 +25,7 @@ Think **Proxifier for Android, without root**: per-app routing, a real kill-swit
 - **Strict per-app VPN** — chosen apps live in an Android Work Profile with **always-on VPN + lockdown**, so Android itself guarantees they cannot reach the internet except through the tunnel, even if TunnelLock crashes.
 - **Real kill-switch** — if the server drops, packets are discarded inside the tunnel; there is no direct route. Apps stay open, just offline, and recover automatically.
 - **Per-app servers (Proxifier-style)** — route each app through its own server; unattributable connections are dropped so nothing leaks via the wrong exit.
-- **Protocols** — V2Ray/Xray (VLESS, VMess, Trojan, Shadowsocks, full JSON config, subscriptions, QR), **OpenVPN** (`.ovpn`), and **SSH** (direct, TLS, WebSocket, WS+TLS).
+- **Protocols** — V2Ray/Xray (VLESS, VMess, Trojan, Shadowsocks, full JSON config, subscriptions, QR), **AmneziaWG and WireGuard** (AmneziaVPN `vpn://` keys, `.conf`), **OpenVPN** (`.ovpn`), and **SSH** (direct, TLS, WebSocket, WS+TLS).
 - **Device-wide fake GPS** — set a location from the normal app and every app on the phone, the secure-space apps included, reads it. Pick the point by typing coordinates, pasting a Maps link, or **choosing it on an OpenStreetMap map**.
 - **Open activation links in the secure space** — so an email link opens the *protected* copy of an app, with the right IP/location, not the normal one.
 - **Update feed** — the app checks for new builds and tells you how urgent each one is.
@@ -92,7 +92,9 @@ Local build:
 mkdir -p app/libs && curl -fsSL -o app/libs/libv2ray.aar <url-from-build.yml>
 # 2. OpenVPN native binary
 native/build-openvpn.sh <android-ndk> app/src/main/jniLibs
-# 3. Build
+# 3. AmneziaWG native binary (needs Go)
+native/build-awg.sh <android-ndk> app/src/main/jniLibs
+# 4. Build
 ./gradlew :core:test :app:assembleRelease :probe:assembleRelease
 ```
 
@@ -103,10 +105,10 @@ Architecture, routing internals, the secure-space model, the mock-location mecha
 | Path | What |
 |---|---|
 | `core/` | Pure Kotlin: link parsers and the Xray config builder (unit-tested) |
-| `app/.../vpn/` | `TunnelVpnService` (tunnel + kill-switch), Xray core wrapper, `OpenVpnEngine`, `MockLocation` |
+| `app/.../vpn/` | `TunnelVpnService` (tunnel + kill-switch), Xray core wrapper, `OpenVpnEngine`, `AwgTunnel`, `SshTunnel`, `MockLocation` |
 | `app/.../strict/` | Secure space: provisioning, lockdown, app copy/suspend, cross-profile hand-off |
 | `app/.../ui/` | UI (Jetpack Compose, English + Persian) |
-| `native/` | Builds OpenVPN for Android from pinned sources (CI only) |
+| `native/` | Builds OpenVPN and AmneziaWG (`awg/`) for Android from pinned sources |
 | `probe/` | TunnelProbe leak-tester |
 | `e2e/` | On-emulator end-to-end test harness |
 | `docs/` | User and developer documentation |
@@ -117,4 +119,4 @@ Architecture, routing internals, the secure-space model, the mock-location mecha
 
 TunnelLock is free software under the **GNU GPL v3** — see [LICENSE](LICENSE).
 
-It bundles third-party components under their own licenses (Xray-core MPL-2.0, OpenVPN GPL-2.0, JSch, Bouncy Castle, osmdroid, ZXing) and shows OpenStreetMap map tiles (© OpenStreetMap contributors). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The OpenVPN binary runs as a separate program; its GPL-2.0 source is reproducible from `native/build-openvpn.sh`.
+It bundles third-party components under their own licenses (Xray-core MPL-2.0, OpenVPN GPL-2.0, amneziawg-go MIT, JSch, Bouncy Castle, osmdroid, ZXing) and shows OpenStreetMap map tiles (© OpenStreetMap contributors). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The OpenVPN binary runs as a separate program; its GPL-2.0 source is reproducible from `native/build-openvpn.sh`.
