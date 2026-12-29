@@ -10,8 +10,8 @@ import java.util.zip.GZIPOutputStream
 
 /**
  * Sends a log to the developer by posting it as a comment on a GitHub issue of
- * the project's (private) repository, where it can be read without the user
- * copying it by hand.
+ * the project's repository, where it can be read without the user
+ * copying it by hand. The repository is public, and so is every log sent.
  */
 object LogUploader {
     /** GitHub limits a comment to 65 536 characters; keep room for the header. */
