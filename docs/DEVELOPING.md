@@ -118,7 +118,10 @@ Version is derived from CI: `versionCode = GITHUB_RUN_NUMBER`,
   wrong key; OpenVPN connect/online, an app with its own V2Ray
   server while the main is OpenVPN (cut off), OpenVPN dies and returns, OpenVPN
   filtered mid-handshake (clear message), wrong OpenVPN password; device-wide fake
-  location; and opening a link in the secure space.
+  location, its natural movement, the location modes and the per-app choice; the
+  server-country check; and opening a link in the secure space.
+- The emulator is Android 11 (API 30); run the workflow with the input `api` (e.g.
+  `34`) for another version.
 - **Reading results.** Each check calls `pass`/`fail`; the run ends with
   `::notice title=Passed (N)::` and, on failure, `::error title=Failed (M)::` plus
   trimmed TunnelLock/TunnelProbe log tails. The job fails iff any check failed. The

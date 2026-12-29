@@ -26,7 +26,8 @@ Think **Proxifier for Android, without root**: per-app routing, a real kill-swit
 - **Real kill-switch** — if the server drops, packets are discarded inside the tunnel; there is no direct route. Apps stay open, just offline, and recover automatically.
 - **Per-app servers (Proxifier-style)** — route each app through its own server; unattributable connections are dropped so nothing leaks via the wrong exit.
 - **Protocols** — V2Ray/Xray (VLESS, VMess, Trojan, Shadowsocks, full JSON config, subscriptions, QR), **AmneziaWG and WireGuard** (AmneziaVPN `vpn://` keys, `.conf`), **OpenVPN** (`.ovpn`), and **SSH** (direct, TLS, WebSocket, WS+TLS).
-- **Device-wide fake GPS** — set a location from the normal app and every app on the phone, the secure-space apps included, reads it. Pick the point by typing coordinates, pasting a Maps link, or **choosing it on an OpenStreetMap map**.
+- **Device-wide fake GPS** — set a location from the normal app and every app on the phone, the secure-space apps included, reads it. Pick the point by typing coordinates, pasting a Maps link, or **choosing it on an OpenStreetMap map**. Optionally it moves a little like real GPS. (Android marks it as mock; an app that checks can tell.)
+- **Location per app** — a secure-space app can be given no location at all, and a check shows whether the location, the server's country and the phone's time zone fit together.
 - **Open activation links in the secure space** — so an email link opens the *protected* copy of an app, with the right IP/location, not the normal one.
 - **Update feed** — the app checks for new builds and tells you how urgent each one is.
 - **TunnelProbe** — a bundled leak-tester so you can verify, yourself, that traffic really is blocked when the VPN is down.

@@ -15,7 +15,7 @@ no traffic leaves. One APK has **two faces** (see `ui/MainActivity.kt`):
 - **Personal profile** → `SetupScreen`: creates/opens the secure space, picks which
   apps to protect, and runs the optional device-wide fake location.
 - **Secure space** (profile owner) → `MainScreen`: the real VPN client (servers,
-  per-app routing, kill switch, the real-vs-blocked location policy).
+  per-app routing, kill switch, what location the apps may see).
 
 ## Build & test
 
@@ -66,7 +66,8 @@ AmneziaWG process, tested with `go test`),
   which **deletes the secure space and every app in it**. Never rotate the key.
 - **Location:** never mock the `PASSIVE` provider (throws pre-12; breaks passive
   delivery device-wide on 12+). Faking is device-wide from the personal profile;
-  "no location (blocked)" is a profile-owner permission revoke in the secure space.
+  "no location" is a profile-owner permission revoke in the secure space (for all apps
+  or one), "GPS gives no answer" the user restriction `DISALLOW_SHARE_LOCATION` there.
   The two live in separate per-profile stores and do not share state.
 - **Features default OFF.** New opt-in behaviour ships disabled.
 

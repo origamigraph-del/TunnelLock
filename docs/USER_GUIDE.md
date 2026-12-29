@@ -42,6 +42,7 @@ Tap the big **Connect** button. The tunnel comes up and your protected apps go o
 In the Apps section, tap an app and choose **This app's server**. Default for all apps is the main server.
 
 - The app then reaches the internet (and its DNS) **only** through its own server. If that server is down, the app has no internet and never falls back to the main server.
+- The list shows each server's protocol, address and ping, so servers with the same name can be told apart. Those without a ping are tested when the list opens; **Ping test** measures all of them again.
 - Each app's server must be a V2Ray link (not OpenVPN, SSH, AmneziaWG or a full JSON config), and this needs Android 10+.
 
 ## 7. Fake GPS (whole phone)
@@ -54,7 +55,15 @@ Android only lets a **normal‑profile** app be the "mock location app," so the 
 4. The first time, Android asks you to pick the mock‑location app: **Developer options → Select mock location app → TunnelLock**. (Enable Developer options via Settings → About phone → tap *Build number* several times.) Make sure the phone's **Location** is on.
 5. GPS, network, and fused providers are faked (not passive — it follows the others automatically), so the real position doesn't leak.
 
-Inside the secure space, the location setting is only **Real** or **No location** (block). To verify what apps actually read, run TunnelProbe inside the secure space and watch the `-- location:` line in its report.
+**Natural movement** (off by default) lets the fake wander a few metres with a varying accuracy, like a real receiver, instead of one fixed point. The page also warns when the phone's time zone belongs to another country than the chosen place.
+
+**What cannot be hidden:** Android marks a fake location as "mock", and that mark cannot be removed without root. An app that looks for it will know. Give such an app no location instead:
+
+- Secure space → **Settings → Location in the secure space**, for all apps: **The phone's location** (default), **No location** (the permission is denied) or **GPS gives no answer** (the apps keep their permission but never receive a location).
+- Secure space → **Apps** → tap an app → **No location**, for that app only.
+- **Check** on the same settings page compares the location the apps see, the country of the main server and the phone's time zone (not with OpenVPN). It asks Cloudflare, through the tunnel, which country the server is in.
+
+To see what apps actually read, run TunnelProbe inside the secure space: it shows the location and whether it carries the mock mark.
 
 ## 8. Open an activation link in the secure space
 

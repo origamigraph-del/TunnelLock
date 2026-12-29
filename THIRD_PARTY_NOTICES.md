@@ -26,6 +26,9 @@ Map data © OpenStreetMap contributors, available under the Open Database
 License (ODbL). Tiles are fetched only while the picker is open and are
 cached in the app's internal storage.
 
+The country outlines inside the app (`core/.../geo/countries.bin`) are made from
+**Natural Earth** 1:50m data, which is in the public domain.
+
 ## Notes
 
 - The OpenVPN binary runs as a **separate process** that TunnelLock invokes;

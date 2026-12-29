@@ -49,9 +49,13 @@ set policy on it. Key file: `strict/Policy.kt`.
   system dialog instead of running with no internet; `AppGate.closeIfDisconnected`
   is the "pause when disconnected" behaviour, and `neverPause`/`pruneNeverPause`
   track per-app exceptions. `PROBE_PACKAGE` is always kept un-suspended.
-- **Location policy.** `Policy.applyLocationBlock` grants/denies
-  `ACCESS_FINE/COARSE_LOCATION` to the protected packages via
-  `setPermissionGrantState` — the "no location in the secure space" mode.
+- **Location policy.** The mode is one of `SpaceLocation` (`AppStore.mockLocation` of the
+  secure-space copy); `TunnelVpnService` applies it and every change.
+  `Policy.applyLocationBlock` denies `ACCESS_FINE/COARSE_LOCATION` via
+  `setPermissionGrantState`, per package: an app's own choice (`AppStore.appNoLocation`)
+  comes before the mode. `Policy.applyGpsOff` sets the profile's user restriction
+  `DISALLOW_SHARE_LOCATION`: Android then ignores the location app-ops of every app there,
+  so they keep the permission and receive nothing. The personal side is not affected.
 
 ### Cross-profile hand-off (`strict/SecureSpace.kt`)
 
@@ -165,6 +169,15 @@ reboot.
 - Android **keeps a test provider after the app that added it dies**, until that app
   removes it or the phone reboots. So a personal-profile process that starts with the
   fake location off removes any leftovers (`MockLocation.removeLeftovers`).
+- Android itself marks every fix of a test provider as **mock** (`Location.isMock`); only
+  root could remove that. With `AppStore.naturalLocation` the fixes wander a few metres
+  (`core/.../geo/NaturalFix`) and carry no altitude, because the true one is not known.
+- `core/.../geo/Countries` finds a point's country from outlines inside the app
+  (`countries.bin`, made by `core/tools/countries.py`), so the chosen place is not sent
+  anywhere. `LocationCheck` compares it with the phone's time zone and, in the secure
+  space, with the server's country. For that `XrayCore.exitCountry` starts a second core
+  with the running config's way out, whose only inbound is a **socket file** in the app's
+  private cache: a localhost port would be visible to every app on the phone.
 - `MockLocationService` is a personal-profile foreground service that follows
   `AppStore.mockLocation` and is resumed on app open (`MainActivity`) and on boot
   (`BootReceiver`). The **map picker** (`FakeLocationPage.MapPickerDialog`) uses osmdroid
