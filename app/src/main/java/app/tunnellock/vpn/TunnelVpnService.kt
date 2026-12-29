@@ -43,6 +43,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
@@ -86,6 +87,7 @@ class TunnelVpnService : VpnService() {
             "https://cp.cloudflare.com/generate_204",
         )
         private const val CHECK_INTERVAL_MS = 15_000L
+        private const val SECOND_URL_AFTER_MS = 4_000L
 
         /** With the screen off (battery saving): a drop is noticed within about a minute. */
         private const val CHECK_INTERVAL_SCREEN_OFF_MS = 60_000L
@@ -580,10 +582,14 @@ class TunnelVpnService : VpnService() {
                 failures = 0
                 backoff = 1_000L
                 var misses = 0
+                var checkedAt = SystemClock.elapsedRealtime()
                 while (misses < 2) {
                     // With the screen off (and battery saving on) every minute; the screen
                     // coming on checks at once.
-                    withTimeoutOrNull(checkInterval()) { checkNow.receive() }
+                    // A failed check has already taken a while: the next one is that much sooner.
+                    val wait = if (misses == 0) checkInterval() else checkInterval() - (SystemClock.elapsedRealtime() - checkedAt)
+                    withTimeoutOrNull(wait.coerceAtLeast(1_000L)) { checkNow.receive() }
+                    checkedAt = SystemClock.elapsedRealtime()
                     misses = if (checkConnectivity()) 0 else misses + 1
                     if (misses == 0) refreshSubscriptionsIfDue()
                 }
@@ -802,9 +808,22 @@ class TunnelVpnService : VpnService() {
         return if (screenOn || !store.batterySaving.value) CHECK_INTERVAL_MS else CHECK_INTERVAL_SCREEN_OFF_MS
     }
 
-    private fun checkConnectivity(): Boolean {
+    /**
+     * Whether a real request gets through the tunnel. The second address is tried while the first
+     * is still waiting: a server that is silent, rather than refusing, takes 12 s to fail on each.
+     */
+    private suspend fun checkConnectivity(): Boolean {
         healthChecks.incrementAndGet()
-        val ok = TEST_URLS.any { XrayCore.measureDelay(it) >= 0 }
+        // In the service scope: a disconnect must not wait for a request stuck in native code.
+        fun ask(url: String) = scope.async { XrayCore.measureDelay(url) >= 0 }
+        val waiting = mutableListOf(ask(TEST_URLS[0]))
+        var ok = withTimeoutOrNull(SECOND_URL_AFTER_MS) { waiting[0].await() } == true
+        if (!ok) waiting += ask(TEST_URLS[1])
+        while (!ok && waiting.isNotEmpty()) {
+            val (done, answered) = select { waiting.forEach { one -> one.onAwait { one to it } } }
+            waiting -= done
+            ok = answered
+        }
         if (!ok) AppLog.w(TAG, "health check through the tunnel failed")
         return ok
     }
