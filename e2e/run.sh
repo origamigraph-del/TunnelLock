@@ -24,13 +24,15 @@ oneline() { sed -e 's/%/%25/g' | sed ':a;N;$!ba;s/\n/%0A/g'; }
 sh_() { adb shell "$@" | tr -d '\r'; }
 
 report() {
-    if [ ${#PASSED[@]} -gt 0 ]; then
-        echo "::notice title=Passed (${#PASSED[@]})::$(printf '%s\n' "${PASSED[@]}" | oneline)"
-    fi
+    # In pieces: GitHub cuts a longer annotation off.
+    local i
+    for ((i = 0; i < ${#PASSED[@]}; i += 30)); do
+        echo "::notice title=Passed (${#PASSED[@]}), from $((i + 1))::$(printf '%s\n' "${PASSED[@]:i:30}" | cut -c1-125 | oneline)"
+    done
     if [ ${#FAILED[@]} -gt 0 ]; then
         echo "::error title=Failed (${#FAILED[@]})::$(printf '%s\n' "${FAILED[@]}" | oneline)"
     fi
-    echo "::notice title=TunnelLock log (end)::$(applog | tail -80 | cut -c1-200 | oneline)"
+    echo "::notice title=TunnelLock log (end)::$(applog | tail -32 | cut -c1-120 | oneline)"
     echo "::notice title=TunnelProbe log (end)::$(probelog | tail -40 | cut -c1-160 | oneline)"
     mkdir -p "$OUT/logs"
     applog >"$OUT/logs/tunnellock.log"
@@ -235,6 +237,9 @@ if [ -n "$checks" ] && [ "$checks" -le 2 ]; then
 else
     fail "Battery saving" "checks with the screen off: ${checks:-no sample} $(applog | tail -n +"$((from + 1))" | grep 'Battery' | tail -2 | cut -c1-120 | tr '\n' ' ')"
 fi
+
+# With ONLY=location everything up to the location is left out: a short run while working on it.
+if [ "${ONLY:-}" != location ]; then
 
 # ---- 1b. the server stalls for 5 s: too short for TunnelLock's 15 s check ---------------
 
@@ -523,6 +528,8 @@ fi
 sleep 45
 check_blocked "Wrong password blocks" "$m"
 
+fi
+
 # ---- 9. Fake location, device-wide from the personal profile -------------------------
 # A spoofer like "Fake GPS" is picked as the mock-location app in the personal user's
 # Developer Options and replaces the location providers device-wide, so every app reads the
@@ -650,9 +657,12 @@ fi
 tap() { # <text>
     local at
     for _ in $(seq 1 8); do
+        # The home screen never rests (its clock, the gate), and then there is no dump: not the last one again.
+        sh_ rm -f /sdcard/ui.xml
         sh_ uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
         at=$(adb exec-out cat /sdcard/ui.xml 2>/dev/null | python3 "$ROOT/e2e/find-text.py" "$1")
-        if [ -n "$at" ]; then sh_ input tap $at; sleep 2; return 0; fi
+        if [ -n "$at" ]; then echo "tap $1 at $at"; sh_ input tap $at; sleep 2; return 0; fi
+        sh_ ls /sdcard/ui.xml 2>/dev/null | grep -q ui.xml || continue
         sh_ input swipe 540 1500 540 800 300
         sleep 1
     done
@@ -663,7 +673,9 @@ start_with xray
 wait_phase CONNECTED "$from" 120 || true
 sleep 3
 check=""
-if tap "Settings" && tap "Location in the secure space" && tap "Check"; then
+steps=""
+if tap "Settings" && steps="settings" && tap "Location in the secure space" && steps="sheet" && tap "Check"; then
+    steps="checked"
     for _ in $(seq 1 15); do
         check=$(applog | tail -n +"$((from + 1))" | grep "Location: check:" | tail -1)
         [ -n "$check" ] && break
@@ -674,7 +686,7 @@ if echo "$check" | grep -qE "server [A-Z]{2},"; then
     pass "Server's country" "${check#*check: }"
 else
     sh_ uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
-    fail "Server's country" "${check:-no check} | $(applog | tail -n +"$((from + 1))" | grep "country is not known" | tail -1) | on screen: $(adb exec-out cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -20 | tr '\n' ' ')"
+    fail "Server's country" "${check:-no check} (got to: ${steps:-nothing}) | $(applog | tail -n +"$((from + 1))" | tail -6 | cut -c1-140 | tr '\n' ' ') | on screen: $(adb exec-out cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -20 | tr '\n' ' ')"
 fi
 if [ -n "$fake_seen" ]; then
     if echo "$check" | grep -q "place IR"; then pass "Place in the check" "the fake is in Iran"; else fail "Place in the check" "${check:-no check}"; fi
