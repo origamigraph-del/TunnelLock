@@ -21,6 +21,8 @@
 //
 // It answers on stdout, one event per line: "LISTEN <address>", "HANDSHAKE" once the
 // server has answered, "LOG <text>" and "ERROR <text>" (then it ends).
+//
+// It can also be the network behind an OpenVPN process: see packets.go.
 package main
 
 import (
@@ -56,6 +58,7 @@ type config struct {
 	mtu                    int
 	endpoint               string
 	device, peer           []string
+	packets                string
 }
 
 var (
@@ -80,7 +83,15 @@ func say(format string, args ...any) {
 func main() {
 	in := bufio.NewReader(os.Stdin)
 	cfg, err := readConfig(in)
-	if err == nil {
+	if err == nil && cfg.packets != "" {
+		var p *packets
+		if p, err = startPackets(cfg); err == nil {
+			say("LISTEN %s", p.proxy.Addr())
+			p.follow(in)
+			p.close()
+			return
+		}
+	} else if err == nil {
 		var t *tunnel
 		if t, err = start(cfg); err == nil {
 			say("LISTEN %s", t.proxy.Addr())
@@ -129,6 +140,8 @@ func readConfig(in *bufio.Reader) (*config, error) {
 			}
 		case "endpoint":
 			c.endpoint = value
+		case "packets":
+			c.packets = value
 		case "device":
 			c.device = append(c.device, value)
 		case "peer":
@@ -139,6 +152,9 @@ func readConfig(in *bufio.Reader) (*config, error) {
 	}
 	if c.user == "" || c.password == "" {
 		return nil, errors.New("the proxy needs a login")
+	}
+	if c.packets != "" {
+		return c, nil
 	}
 	if len(c.addresses) == 0 || c.endpoint == "" || len(c.peer) == 0 || !strings.HasPrefix(c.peer[0], "public_key=") {
 		return nil, errors.New("the address, endpoint or server key is missing")

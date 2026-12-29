@@ -48,7 +48,13 @@ object XrayConfigBuilder {
         return if (appRoutes.isEmpty()) config else addAppRoutes(JSONObject(config), appRoutes).toString()
     }
 
-    /** Whether a server can be some apps' own server (a plain Xray outbound, not a whole JSON config). */
+    /**
+     * Whether a server can be some apps' own server: anything but a whole JSON config. Those that
+     * do not run on Xray are given to [build] as the local proxy of their own connection.
+     */
+    fun canBeAppServer(profile: ServerProfile): Boolean = profile.protocol != Protocol.CUSTOM
+
+    /** Whether apps can be sent to [profile] as it is (a plain Xray outbound). */
     fun canRouteApps(profile: ServerProfile): Boolean = profile.protocol.isXray && profile.protocol != Protocol.CUSTOM
 
     /**

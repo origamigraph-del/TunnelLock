@@ -150,9 +150,8 @@
     <string name="apps_server_main">Main server (default)</string>
     <string name="apps_server_desc">%1$s reaches the internet only through the server you pick here. If that server is down, it has no internet and never falls back to the main server.</string>
     <string name="apps_server_missing">Its server was deleted, no internet</string>
-    <string name="apps_server_openvpn">The main server is OpenVPN right now: while it is, apps with their own server have no internet.</string>
     <string name="apps_server_old_android">This needs Android 10 or newer; on this phone apps with their own server have no internet.</string>
-    <string name="apps_server_none">This needs another V2Ray server (OpenVPN, SSH and AmneziaWG servers and whole JSON configs cannot be used).</string>
+    <string name="apps_server_none">This needs another server (whole JSON configs cannot be used).</string>
     <string name="apps_never_pause_badge">Always opens</string>
     <string name="apps_remove_from_space">Remove from secure space</string>
     <string name="dialog_close">Close</string>
@@ -171,6 +170,7 @@
     <string name="error_openvpn_start">OpenVPN did not start: %1$s</string>
     <string name="error_openvpn_login">The OpenVPN server rejected the username or password. Edit the login in Servers.</string>
     <string name="error_openvpn_stopped">OpenVPN stopped: %1$s</string>
+    <string name="error_own_server">The apps\' own server “%1$s” has a problem and its apps have no internet: %2$s</string>
     <string name="error_own_server_unprotected">Android\'s VPN lockdown is off, so apps with their own server would not be protected with this main server. Not connected; tap Re-apply secure space rules in Settings.</string>
     <string name="error_ssh_login">The SSH server rejected the username, password or key. Edit it in Servers.</string>
     <string name="error_ssh_hostkey">The SSH server\'s host key changed: a different server answered (someone may be in between). Not connected. If you changed the server yourself, edit and save it (or delete and add it again) so the new key is accepted.</string>
@@ -322,7 +322,7 @@
     <string name="apps_install_title">Install permission needed</string>
     <string name="apps_server_main_named">Main server (%1$s)</string>
     <string name="apps_server_title">Server for %1$s</string>
-    <string name="apps_server_limits">OpenVPN, SSH and AmneziaWG servers and whole JSON configs can\'t be picked for a single app.</string>
+    <string name="apps_server_limits">Whole JSON configs can\'t be picked for a single app. Each OpenVPN, SSH or AmneziaWG server picked here is a connection of its own beside the main one, and uses a little more battery.</string>
     <string name="settings_section_connection">Connection</string>
     <string name="settings_section_protection">Protection</string>
     <string name="settings_section_battery">Battery</string>

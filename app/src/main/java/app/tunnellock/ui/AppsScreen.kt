@@ -76,9 +76,8 @@ fun AppsScreen(vm: MainViewModel) {
 
     val pending = queue.count { it.status != CloneStatus.DONE && it.status != CloneStatus.FAILED }
     val main = servers.find { it.id == selectedId }
-    // Apps with their own server are cut off while the main one is OpenVPN, and always before Android 10.
-    val mainIsOpenVpn = remember(main) { vm.mainIsOpenVpn() }
-    val ownServersWork = !mainIsOpenVpn && Build.VERSION.SDK_INT >= 29
+    // Before Android 10 apps with their own server are cut off.
+    val ownServersWork = Build.VERSION.SDK_INT >= 29
     val connected = status.phase == Phase.CONNECTED
 
     Box(Modifier.fillMaxSize().background(tl.bg)) {
@@ -150,8 +149,7 @@ fun AppsScreen(vm: MainViewModel) {
                                         if (ownServersWork) {
                                             ServerHeader(name, stringResource(R.string.apps_group_own), server?.protocol, server?.latencyMs)
                                         } else {
-                                            val why = if (mainIsOpenVpn) R.string.apps_server_openvpn else R.string.apps_server_old_android
-                                            ServerHeader(name, stringResource(why), server?.protocol, bad = true)
+                                            ServerHeader(name, stringResource(R.string.apps_server_old_android), server?.protocol, bad = true)
                                         }
                                     },
                                     state = { appState(it, connected && ownServersWork) },
@@ -198,7 +196,6 @@ fun AppsScreen(vm: MainViewModel) {
             main = main,
             testing = testing,
             onTest = { vm.test((listOfNotNull(main) + choices).distinctBy { it.id }) },
-            mainIsOpenVpn = mainIsOpenVpn,
             onPick = { server ->
                 pickServer = null
                 vm.setAppServer(app, server)
@@ -392,7 +389,6 @@ private fun ServerPickerSheet(
     main: StoredServer?,
     testing: Boolean,
     onTest: () -> Unit,
-    mainIsOpenVpn: Boolean,
     onPick: (StoredServer?) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -401,7 +397,6 @@ private fun ServerPickerSheet(
         Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
             LineButton(stringResource(R.string.servers_test), icon = TunnelIcons.Pulse, enabled = !testing, onClick = onTest)
         }
-        if (mainIsOpenVpn) Warning(stringResource(R.string.apps_server_openvpn))
         if (Build.VERSION.SDK_INT < 29) Warning(stringResource(R.string.apps_server_old_android))
         ServerChoice(
             label = main?.let { stringResource(R.string.apps_server_main_named, it.name) } ?: stringResource(R.string.apps_server_main),

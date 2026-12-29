@@ -32,13 +32,19 @@ const (
 // through the tunnel.
 type proxy struct {
 	listener       net.Listener
-	network        *netstack.Net
 	user, password string
-	v4, v6         netip.Addr // this end's addresses in the tunnel
 
-	mu    sync.Mutex
-	conns map[net.Conn]struct{}
-	names map[string]answer
+	mu      sync.Mutex
+	conns   map[net.Conn]struct{}
+	names   map[string]answer
+	current *inside
+	ready   chan struct{} // closed once there is a network
+}
+
+// inside is the network in the tunnel, and this end's addresses there.
+type inside struct {
+	network *netstack.Net
+	v4, v6  netip.Addr
 }
 
 type answer struct {
@@ -51,16 +57,43 @@ func listen(c *config, network *netstack.Net) (*proxy, error) {
 	if err != nil {
 		return nil, err
 	}
-	p := &proxy{listener: l, network: network, user: c.user, password: c.password, conns: map[net.Conn]struct{}{}, names: map[string]answer{}}
-	for _, a := range c.addresses {
-		if a.Is6() {
-			p.v6 = a
-		} else {
-			p.v4 = a
-		}
+	p := &proxy{listener: l, user: c.user, password: c.password, conns: map[net.Conn]struct{}{}, names: map[string]answer{}, ready: make(chan struct{})}
+	if network != nil {
+		p.use(network, c.addresses)
 	}
 	go p.serve()
 	return p, nil
+}
+
+// use makes network the way out for everything that starts from now on.
+func (p *proxy) use(network *netstack.Net, addresses []netip.Addr) {
+	in := &inside{network: network}
+	for _, a := range addresses {
+		if a.Is6() {
+			in.v6 = a
+		} else {
+			in.v4 = a
+		}
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.current == nil {
+		close(p.ready)
+	}
+	p.current = in
+	clear(p.names)
+}
+
+// inside waits for the network, if there is none yet.
+func (p *proxy) inside(ctx context.Context) (*inside, error) {
+	select {
+	case <-p.ready:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.current, nil
 }
 
 func (p *proxy) Addr() net.Addr { return p.listener.Addr() }
@@ -245,7 +278,7 @@ func reply(c net.Conn, code byte, bound netip.AddrPort) error {
 }
 
 // addresses gives the target's addresses that this tunnel can reach.
-func (p *proxy) addresses(ctx context.Context, to target) ([]netip.Addr, error) {
+func (p *proxy) addresses(ctx context.Context, in *inside, to target) ([]netip.Addr, error) {
 	if to.name == "" {
 		return []netip.Addr{to.ip}, nil
 	}
@@ -255,7 +288,7 @@ func (p *proxy) addresses(ctx context.Context, to target) ([]netip.Addr, error) 
 	if time.Now().Before(known.until) {
 		return known.addrs, nil
 	}
-	found, err := p.network.LookupContextHost(ctx, to.name)
+	found, err := in.network.LookupContextHost(ctx, to.name)
 	if err != nil {
 		return nil, err
 	}
@@ -278,19 +311,23 @@ func (p *proxy) addresses(ctx context.Context, to target) ([]netip.Addr, error) 
 }
 
 func (p *proxy) dial(ctx context.Context, to target) (net.Conn, error) {
-	addrs, err := p.addresses(ctx, to)
+	in, err := p.inside(ctx)
+	if err != nil {
+		return nil, err
+	}
+	addrs, err := p.addresses(ctx, in, to)
 	if err != nil {
 		return nil, err
 	}
 	for i, ip := range addrs {
-		if (ip.Is6() && !p.v6.IsValid()) || (ip.Is4() && !p.v4.IsValid()) {
+		if (ip.Is6() && !in.v6.IsValid()) || (ip.Is4() && !in.v4.IsValid()) {
 			err = errors.New("the tunnel has no such address")
 			continue
 		}
 		// One address that does not answer must not use up the time of the others.
 		attempt, cancel := context.WithTimeout(ctx, dialTimeout/time.Duration(min(len(addrs)-i, 3)))
 		var c *gonet.TCPConn
-		c, err = p.network.DialContextTCPAddrPort(attempt, netip.AddrPortFrom(ip, to.port))
+		c, err = in.network.DialContextTCPAddrPort(attempt, netip.AddrPortFrom(ip, to.port))
 		cancel()
 		if err == nil {
 			return c, nil
@@ -332,6 +369,13 @@ func (p *proxy) connect(c net.Conn, to target) {
 // open. One socket inside the tunnel serves every destination, so replies from other
 // addresses reach the app too (voice and video calls need that).
 func (p *proxy) associate(c net.Conn) {
+	ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
+	in, err := p.inside(ctx)
+	cancel()
+	if err != nil {
+		reply(c, replyFailed, netip.AddrPort{})
+		return
+	}
 	host := c.LocalAddr().(*net.TCPAddr).IP
 	local, err := net.ListenUDP("udp", &net.UDPAddr{IP: host})
 	if err != nil {
@@ -339,7 +383,7 @@ func (p *proxy) associate(c net.Conn) {
 		return
 	}
 	defer local.Close()
-	a := &association{proxy: p, local: local, sockets: map[bool]*gonet.UDPConn{}}
+	a := &association{proxy: p, inside: in, local: local, sockets: map[bool]*gonet.UDPConn{}}
 	defer a.close()
 	if reply(c, replyOK, local.LocalAddr().(*net.UDPAddr).AddrPort()) != nil {
 		return
@@ -353,8 +397,9 @@ func (p *proxy) associate(c net.Conn) {
 }
 
 type association struct {
-	proxy *proxy
-	local *net.UDPConn
+	proxy  *proxy
+	inside *inside
+	local  *net.UDPConn
 
 	mu      sync.Mutex
 	client  netip.AddrPort
@@ -402,7 +447,7 @@ func (a *association) fromApp() {
 			go func() {
 				ctx, cancel := context.WithTimeout(context.Background(), dialTimeout)
 				defer cancel()
-				addrs, err := a.proxy.addresses(ctx, to)
+				addrs, err := a.proxy.addresses(ctx, a.inside, to)
 				if err != nil {
 					return
 				}
@@ -435,14 +480,14 @@ func (a *association) socket(v6 bool) *gonet.UDPConn {
 	if s := a.sockets[v6]; s != nil || a.closed {
 		return s
 	}
-	address := a.proxy.v4
+	address := a.inside.v4
 	if v6 {
-		address = a.proxy.v6
+		address = a.inside.v6
 	}
 	if !address.IsValid() {
 		return nil
 	}
-	s, err := a.proxy.network.ListenUDPAddrPort(netip.AddrPortFrom(address, 0))
+	s, err := a.inside.network.ListenUDPAddrPort(netip.AddrPortFrom(address, 0))
 	if err != nil {
 		complain("opening a UDP socket in the tunnel failed: %v", err)
 		return nil

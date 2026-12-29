@@ -4,7 +4,7 @@ The emulator test puts it into the app's data directory instead of typing the
 servers in through the screens.
 
 usage: prefs.py <xray link file> <client.ovpn> <selected: xray|ovpn|ssh-...|awg...> <openvpn password>
-                [<second xray link file> [<package on the second server>]] > tunnellock.xml
+                [<second xray link file> [<package with its own server> [<that server's id, default xray-b>]]] > tunnellock.xml
 """
 import json
 import os
@@ -18,6 +18,7 @@ selected = sys.argv[3]
 password = sys.argv[4]
 xray_b_link = open(sys.argv[5]).read().strip() if len(sys.argv) > 5 else None
 own_server_package = sys.argv[6] if len(sys.argv) > 6 else None
+own_server_id = sys.argv[7] if len(sys.argv) > 7 else "xray-b"
 
 servers = [
     {"id": "xray", "name": "e2e V2Ray", "link": xray_link, "protocol": "VLESS", "address": "10.0.2.2:10086"},
@@ -59,7 +60,8 @@ app_servers = {}
 if xray_b_link:
     servers.append({"id": "xray-b", "name": "e2e V2Ray B", "link": xray_b_link, "protocol": "VLESS", "address": "10.0.2.2:10087"})
     if own_server_package:
-        app_servers[own_server_package] = {"link": xray_b_link, "name": "e2e V2Ray B"}
+        own = next(s for s in servers if s["id"] == own_server_id)
+        app_servers[own_server_package] = {"link": own["link"], "name": own["name"]}
 
 
 def string(name, value):

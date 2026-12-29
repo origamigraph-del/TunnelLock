@@ -43,7 +43,8 @@ In the Apps section, tap an app and choose **This app's server**. Default for al
 
 - The app then reaches the internet (and its DNS) **only** through its own server. If that server is down, the app has no internet and never falls back to the main server.
 - The list shows each server's protocol, address and ping, so servers with the same name can be told apart. Those without a ping are tested when the list opens; **Ping test** measures all of them again.
-- Each app's server must be a V2Ray link (not OpenVPN, SSH, AmneziaWG or a full JSON config), and this needs Android 10+.
+- Any server can be an app's own except a full JSON config: V2Ray, SSH, AmneziaWG/WireGuard or OpenVPN. This needs Android 10+.
+- Each SSH, AmneziaWG or OpenVPN server chosen here is a connection of its own beside the main one, so it uses a little more battery. If it has a problem (e.g. a wrong password), the home screen says so.
 
 ## 7. Fake GPS (whole phone)
 

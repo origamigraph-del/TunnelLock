@@ -373,7 +373,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * connection with the same one would take the first one's place.
      */
     private suspend fun awgDelay(server: StoredServer, profile: ServerProfile): Long? = awgTest.withLock {
-        if (store.selectedId.value == server.id && status.value.phase.isActive) return@withLock null
+        val inUse = store.selectedId.value == server.id || store.appServers.value.values.any { store.serverFor(it)?.link == server.link }
+        if (inUse && status.value.phase.isActive) return@withLock null
         val tunnel = AwgTunnel(app)
         try {
             val bridge = tunnel.start(profile)
@@ -444,12 +445,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshProtectedApps()
     }
 
-    /** Servers an app can have as its own: plain V2Ray servers (OpenVPN and whole JSON configs cannot). */
+    /** Servers an app can have as its own: all but whole JSON configs. */
     fun appServerChoices(): List<StoredServer> =
-        store.servers.value.filter { server -> store.profileOf(server)?.let { XrayConfigBuilder.canRouteApps(it) } == true }
-
-    /** While the main server is OpenVPN, apps with their own server are cut off. */
-    fun mainIsOpenVpn(): Boolean = store.selectedProfile()?.protocol == Protocol.OPENVPN
+        store.servers.value.filter { server -> store.profileOf(server)?.let { XrayConfigBuilder.canBeAppServer(it) } == true }
 
     fun setAppServer(item: ProtectedApp, server: StoredServer?) {
         store.setAppServer(item.packageName, server)

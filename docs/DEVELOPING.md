@@ -117,11 +117,13 @@ Version is derived from CI: `versionCode = GITHUB_RUN_NUMBER`,
   lockdown must still block); manual disconnect; an app on its own server B (traffic
   must never use server A); SSH in TLS / over WebSocket / plain, with down / wrong
   password / changed host key; AmneziaWG 3.1 online, its process killed, server down,
-  wrong key; OpenVPN connect/online, an app with its own V2Ray
-  server while the main is OpenVPN (cut off), OpenVPN dies and returns, OpenVPN
+  wrong key; OpenVPN connect/online; an app with its own SSH,
+  AmneziaWG or OpenVPN server (only through it, blocked while it is down or refuses the
+  login), own servers under an OpenVPN main server; OpenVPN dies and returns, OpenVPN
   filtered mid-handshake (clear message), wrong OpenVPN password; device-wide fake
   location, its natural movement, the location modes and the per-app choice; the
   server-country check; and opening a link in the secure space.
+- The input `only` makes a short run: `location`, or `own` for apps with their own server.
 - The emulator is Android 11 (API 30); run the workflow with the input `api` (e.g.
   `34`) for another version.
 - **Reading results.** Each check calls `pass`/`fail`; the run ends with

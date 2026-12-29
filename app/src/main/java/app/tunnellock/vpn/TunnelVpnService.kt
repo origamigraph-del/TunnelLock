@@ -71,6 +71,11 @@ import java.util.concurrent.atomic.AtomicInteger
  * OpenVPN servers run in the OpenVPN process instead of Xray. OpenVPN asks for
  * its own interface (with the address its server assigned); until it does,
  * TunnelLock's interface keeps blocking, and the kill switch works the same.
+ *
+ * With apps that have their own server, Xray always reads the interface, because it is
+ * what tells the apps apart. Servers that do not run on Xray are then connections beside
+ * it that it reaches through local proxies: [OwnTunnels] for the apps' own servers, and
+ * [OpenVpnProxy] also for the main one.
  */
 class TunnelVpnService : VpnService() {
 
@@ -172,18 +177,39 @@ class TunnelVpnService : VpnService() {
     private val openVpn by lazy { OpenVpnEngine(this, openVpnHost) }
 
     private val ssh by lazy {
-        SshTunnel(
-            object : SshTunnel.HostKeys {
-                override fun get(server: String) = store.sshHostKey(server)
-                override fun put(server: String, fingerprint: String) = store.setSshHostKey(server, fingerprint)
-            },
-        ) { problem ->
+        SshTunnel(StoredHostKeys(store)) { problem ->
             // Found while reconnecting: the apps stay cut off; the user sees why.
-            setStatus { if (it.phase == Phase.CONNECTED || it.phase == Phase.RECONNECTING) it.copy(error = sshError(problem)) else it }
+            setStatus { if (it.phase == Phase.CONNECTED || it.phase == Phase.RECONNECTING) it.copy(error = sshError(this, problem)) else it }
         }
     }
 
     private val awg by lazy { AwgTunnel(this) }
+
+    /** The main server when it is OpenVPN and some apps have their own server. */
+    private val openVpnProxy by lazy {
+        OpenVpnProxy(this, "openvpn-main", ::protect) { event -> openVpnEvents?.trySend(0 to event) }
+    }
+
+    /** The apps' own servers that do not run on Xray. */
+    private val ownTunnels by lazy {
+        OwnTunnels(this, store, ::protect) { server, problem ->
+            val before = ownProblem
+            val text = problem?.let { getString(R.string.error_own_server, server, it) }
+            if (text != null) {
+                ownProblem = text
+                setStatus { if (it.phase == Phase.CONNECTED) it.copy(error = text) else it }
+            } else if (before != null && server == ownProblemServer) {
+                ownProblem = null
+                setStatus { if (it.error == before) it.copy(error = null) else it }
+            }
+            if (text != null) ownProblemServer = server
+        }
+    }
+    @Volatile private var ownProblem: String? = null
+    @Volatile private var ownProblemServer: String? = null
+
+    /** Where Xray finds each running connection that is not its own: a local proxy, by the server's link. */
+    @Volatile private var proxies: Map<String, ServerProfile> = emptyMap()
 
     private val batteryLog by lazy { BatteryLog(this) }
 
@@ -367,8 +393,10 @@ class TunnelVpnService : VpnService() {
         scope.cancel()
         XrayCore.stop()
         openVpn.kill()
+        openVpnProxy.kill()
         ssh.stop()
         awg.stop()
+        ownTunnels.kill()
         closeTun()
         // Apps are not paused here: someone may be using one. Lockdown cuts their internet.
         TunnelState.update { it.copy(phase = Phase.OFF, connectedSince = null) }
@@ -446,12 +474,17 @@ class TunnelVpnService : VpnService() {
             enterGuard(getString(R.string.error_own_server_unprotected), pauseOnFailure)
             return
         }
+        proxies = if (routesPossible(profile)) ownTunnels.start(ownProxyServers(server)) else emptyMap()
         if (profile.protocol == Protocol.SSH) {
             startSshSession(server, profile, cutOff, mode, pauseOnFailure)
             return
         }
         if (profile.protocol == Protocol.AMNEZIAWG) {
             startAwgSession(server, profile, cutOff, mode, pauseOnFailure)
+            return
+        }
+        if (profile.protocol == Protocol.OPENVPN && routesPossible(profile) && store.appServers.value.isNotEmpty()) {
+            startOpenVpnProxySession(server, profile, mode, pauseOnFailure)
             return
         }
         if (profile.protocol == Protocol.OPENVPN) {
@@ -482,21 +515,14 @@ class TunnelVpnService : VpnService() {
             setStatus { it.copy(phase = Phase.OFF, connectedSince = null, error = getString(R.string.error_vpn_permission)) }
             return
         }
-        val login = SshLogin(
-            username = server.username ?: profile.username.orEmpty(),
-            password = server.password ?: profile.secret.ifEmpty { null },
-            privateKey = server.privateKey,
-            keyPassphrase = server.keyPassword,
-        )
         val bridge = try {
-            ssh.start(profile, login)
+            ssh.start(profile, sshLogin(server, profile))
         } catch (e: Exception) {
             AppLog.w(TAG, "SSH proxy did not start", e)
             enterGuard(getString(R.string.error_ssh_start, e.message.orEmpty()), pauseOnFailure)
             return
         }
-        val socks = ServerProfile(server.name, Protocol.SOCKS, "127.0.0.1", bridge.port, secret = bridge.password, username = bridge.user)
-        val config = xrayConfig(socks, log = true)
+        val config = proxyConfig(server, socks(server, bridge.port, bridge.user, bridge.password))
         session = scope.launch {
             if (mode == SessionMode.NETWORK) {
                 markDropped(server.name)
@@ -507,7 +533,7 @@ class TunnelVpnService : VpnService() {
             when (val problem = runCatching { ssh.connect() }.exceptionOrNull()) {
                 is SshTunnel.LoginException, is SshTunnel.HostKeyException -> {
                     ssh.stop()
-                    enterGuard(sshError(problem as java.io.IOException), pauseOnFailure)
+                    enterGuard(sshError(this@TunnelVpnService, problem as java.io.IOException), pauseOnFailure)
                     return@launch
                 }
                 null -> Unit
@@ -531,15 +557,103 @@ class TunnelVpnService : VpnService() {
             enterGuard(getString(R.string.error_awg_start, e.message.orEmpty()), pauseOnFailure)
             return
         }
-        val socks = ServerProfile(server.name, Protocol.SOCKS, "127.0.0.1", bridge.port, secret = bridge.password, username = bridge.user)
-        val config = xrayConfig(socks, log = true)
+        val config = proxyConfig(server, socks(server, bridge.port, bridge.user, bridge.password))
         session = scope.launch { runSession(server, config, fd, mode, pauseOnFailure) }
     }
 
-    private fun sshError(problem: java.io.IOException): String = when (problem) {
-        is SshTunnel.LoginException -> getString(R.string.error_ssh_login)
-        is SshTunnel.HostKeyException -> getString(R.string.error_ssh_hostkey)
-        else -> getString(R.string.error_ssh_start, problem.message.orEmpty())
+    /**
+     * An OpenVPN server while some apps have their own: Xray reads the interface, to tell
+     * the apps apart, and OpenVPN is one of the ways out, behind a local proxy.
+     */
+    private fun startOpenVpnProxySession(server: StoredServer, profile: ServerProfile, mode: SessionMode, pauseOnFailure: Boolean) {
+        val fd = ensureTun(fresh = openVpnTun != null)
+        if (fd == null) {
+            setStatus { it.copy(phase = Phase.OFF, connectedSince = null, error = getString(R.string.error_vpn_permission)) }
+            return
+        }
+        val events = Channel<Pair<Int, OpenVpnEngine.Event>>(Channel.UNLIMITED)
+        openVpnEvents = events
+        val bridge = try {
+            openVpnProxy.start(profile, openVpnLogin(server))
+        } catch (e: Exception) {
+            AppLog.w(TAG, "OpenVPN did not start", e)
+            enterGuard(getString(R.string.error_openvpn_start, e.message.orEmpty()), pauseOnFailure)
+            return
+        }
+        val config = proxyConfig(server, socks(server, bridge.port, bridge.user, bridge.password))
+        session = scope.launch {
+            if (mode == SessionMode.NETWORK) {
+                markDropped(server.name)
+            } else {
+                setStatus { it.copy(phase = Phase.CONNECTING, serverName = server.name, connectedSince = null, error = null) }
+            }
+            var hint: String? = null
+            // Null once connected (then Xray's own checks take over), or what to tell the user.
+            suspend fun outcome(): String? {
+                while (true) {
+                    when (val event = events.receive().second) {
+                        OpenVpnEngine.Event.Connected -> return null
+                        is OpenVpnEngine.Event.Reconnecting -> Unit
+                        is OpenVpnEngine.Event.Stalled -> {
+                            val text = getString(if (event.serverAnswered) R.string.error_openvpn_stuck else R.string.error_openvpn_no_answer)
+                            hint = text
+                            setStatus { it.copy(error = text) }
+                        }
+                        is OpenVpnEngine.Event.Stopped -> when {
+                            event.loginRejected -> return getString(R.string.error_openvpn_login)
+                            mode == SessionMode.USER -> return getString(R.string.error_openvpn_stopped, event.reason)
+                        }
+                    }
+                }
+            }
+            val problem = if (mode == SessionMode.USER) {
+                withTimeoutOrNull(openVpnTimeout(requireNotNull(profile.rawConfig))) { listOf(outcome()) }
+                    ?: listOf(hint ?: getString(R.string.error_server_unreachable))
+            } else {
+                listOf(outcome())
+            }.single()
+            if (problem != null) {
+                enterGuard(problem, pauseOnFailure)
+                return@launch
+            }
+            // A login refused later on (changed on the server) will not fix itself.
+            val refused = launch {
+                for ((_, event) in events) {
+                    if (event is OpenVpnEngine.Event.Stopped && event.loginRejected) {
+                        setStatus { if (it.phase.isActive) it.copy(error = getString(R.string.error_openvpn_login)) else it }
+                    }
+                }
+            }
+            try {
+                runSession(server, config, fd, mode, pauseOnFailure)
+            } finally {
+                refused.cancel()
+            }
+        }
+    }
+
+    /** The tunnel config for a main server that is reached through [proxy]; apps may have it as their own too. */
+    private fun proxyConfig(server: StoredServer, proxy: ServerProfile): String {
+        proxies = proxies + (server.link to proxy)
+        return xrayConfig(proxy, log = true)
+    }
+
+    /**
+     * The servers some apps have as their own that need a connection beside Xray. Not the
+     * main server: a server knows a client by its key, so a second connection with the same
+     * one could take the first one's place.
+     */
+    private fun ownProxyServers(main: StoredServer): List<StoredServer> =
+        store.appServers.value.values.mapNotNull { store.serverFor(it) }
+            .distinctBy { it.link }
+            .filter { it.link != main.link && store.profileOf(it)?.protocol?.isXray == false }
+
+    private fun stopProxies() {
+        ownTunnels.stop()
+        openVpnProxy.stop()
+        awg.stop()
+        ssh.stop()
+        proxies = emptyMap()
     }
 
     private suspend fun stopSession() {
@@ -548,7 +662,8 @@ class TunnelVpnService : VpnService() {
         session?.cancelAndJoin()
         session = null
         XrayCore.stop()
-        awg.stop()
+        stopProxies()
+        ownProblem = null
         openVpn.stop()
         openVpnEvents = null
     }
@@ -601,8 +716,13 @@ class TunnelVpnService : VpnService() {
                     if (next != null) {
                         server = next.first
                         config = next.second
-                        // The others are Xray servers: an AmneziaWG connection is not used again.
-                        awg.stop()
+                        // The others are Xray servers: the first one's own connection is not used
+                        // again, unless some apps have that server as their own.
+                        if (store.appServers.value.values.none { store.serverFor(it)?.link == first.link }) {
+                            awg.stop()
+                            ssh.stop()
+                            openVpnProxy.stop()
+                        }
                         tried += server.link
                         failures = 0
                         backoff = 1_000L
@@ -680,18 +800,18 @@ class TunnelVpnService : VpnService() {
         val routes = if (routesPossible(profile)) appRoutes() else emptyList()
         if (log && routes.isNotEmpty()) {
             val cutOff = routes.filter { route -> route.profile?.let { XrayConfigBuilder.canRouteApps(it) } != true }.sumOf { it.uids.size }
-            AppLog.i(TAG, "own servers: ${routes.sumOf { it.uids.size }} apps on ${routes.size} servers" + if (cutOff > 0) ", $cutOff cut off (server gone)" else "")
+            AppLog.i(TAG, "own servers: ${routes.sumOf { it.uids.size }} apps on ${routes.size} servers" + if (cutOff > 0) ", $cutOff cut off (server gone or not running)" else "")
         }
         return XrayConfigBuilder.build(profile, CoreOptions(mtu = MTU), routes)
     }
 
     /**
      * Whether apps can be sent to their own servers while [main] is the main server: it
-     * must run on Xray without FakeDNS, and Android 10 or newer must tell Xray each
-     * connection's app. Otherwise those apps are cut off.
+     * must not use FakeDNS, and Android 10 or newer must tell Xray each connection's app.
+     * Otherwise those apps are cut off.
      */
     private fun routesPossible(main: ServerProfile): Boolean =
-        Build.VERSION.SDK_INT >= 29 && (main.protocol.isBridged || XrayConfigBuilder.canCarryAppRoutes(main))
+        Build.VERSION.SDK_INT >= 29 && (!main.protocol.isXray || XrayConfigBuilder.canCarryAppRoutes(main))
 
     /** Apps with their own server, grouped by server. Empty when every app uses the main server. */
     private fun appRoutes(): List<AppRoute> {
@@ -702,7 +822,13 @@ class TunnelVpnService : VpnService() {
             val uid = runCatching { packageManager.getApplicationInfo(pkg, 0).uid }.getOrNull() ?: continue
             uids.getOrPut(store.serverFor(choice)) { mutableListOf() } += uid
         }
-        return uids.map { (server, list) -> AppRoute(list, server?.let { store.profileOf(it) }) }
+        return uids.map { (server, list) -> AppRoute(list, server?.let(::wayOut)) }
+    }
+
+    /** How Xray reaches an app's own server; null if it cannot, and then the app is cut off. */
+    private fun wayOut(server: StoredServer): ServerProfile? {
+        val profile = store.profileOf(server) ?: return null
+        return if (profile.protocol.isXray) profile else proxies[server.link]
     }
 
 
@@ -737,9 +863,7 @@ class TunnelVpnService : VpnService() {
         val login = OpenVpnLogin(server.username, server.password, server.keyPassword)
         val events = Channel<Pair<Int, OpenVpnEngine.Event>>(Channel.UNLIMITED)
         openVpnEvents = events
-        // OpenVPN gives each remote about 20 s (server-poll-timeout) before trying the next.
-        val remotes = runCatching { OpenVpnConfig.remotes(config).size }.getOrDefault(1).coerceAtLeast(1)
-        val connectTimeout = (30_000L + 30_000L * remotes).coerceAtMost(OPENVPN_MAX_CONNECT_TIMEOUT_MS)
+        val connectTimeout = openVpnTimeout(config)
         var everConnected = false
         var backoff = 2_000L
         // Why connecting takes long, once OpenVPN can tell: shown while it keeps trying.
@@ -802,6 +926,12 @@ class TunnelVpnService : VpnService() {
         }
     }
 
+    /** OpenVPN gives each remote about 20 s (server-poll-timeout) before trying the next. */
+    private fun openVpnTimeout(config: String): Long {
+        val remotes = runCatching { OpenVpnConfig.remotes(config).size }.getOrDefault(1).coerceAtLeast(1)
+        return (30_000L + 30_000L * remotes).coerceAtMost(OPENVPN_MAX_CONNECT_TIMEOUT_MS)
+    }
+
     private fun checkInterval(): Long {
         val screenOn = getSystemService(PowerManager::class.java).isInteractive
         return if (screenOn || !store.batterySaving.value) CHECK_INTERVAL_MS else CHECK_INTERVAL_SCREEN_OFF_MS
@@ -834,6 +964,8 @@ class TunnelVpnService : VpnService() {
      * interface where lockdown is not active); they are paused only if [pause].
      */
     private fun enterGuard(error: String? = null, pause: Boolean) {
+        // Nothing is connected any more, so nothing beside it needs to run either.
+        stopProxies()
         if (Policy.isLockdownActive(this)) {
             // Android's lockdown already blocks every app while no VPN is up. Without an
             // interface the VPN key leaves the status bar, so it shows only when connected.
@@ -859,6 +991,7 @@ class TunnelVpnService : VpnService() {
                     phase = Phase.CONNECTED,
                     serverName = server.name,
                     connectedSince = System.currentTimeMillis(),
+                    error = ownProblem,
                     appsPaused = false,
                 )
             }
@@ -914,7 +1047,8 @@ class TunnelVpnService : VpnService() {
     @Synchronized
     private fun establishOpenVpnTun(request: OpenVpnTun): ParcelFileDescriptor? {
         val current = tun
-        // OpenVPN cannot send apps to their own servers: they are left out, so lockdown cuts them off.
+        // Here OpenVPN has the interface to itself (before Android 10): it cannot send apps to
+        // their own servers, so they are left out and lockdown cuts them off.
         val excluded = store.appServers.value.keys
         // A reconnect asking for the same interface gets the one we have.
         if (current != null && openVpnTun == request && excluded == tunExcluded) return current

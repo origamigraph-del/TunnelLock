@@ -161,9 +161,8 @@
     <string name="apps_server_main">سرور اصلی (پیش‌فرض)</string>
     <string name="apps_server_desc">%1$s فقط از سروری که اینجا انتخاب کنید به اینترنت می‌رود. اگر آن سرور قطع شود، این اپ اینترنت ندارد و هیچ‌وقت سراغ سرور اصلی نمی‌رود.</string>
     <string name="apps_server_missing">سرورش حذف شده، اینترنت ندارد</string>
-    <string name="apps_server_openvpn">سرور اصلی الان OpenVPN است: تا وقتی همین است، اپ‌هایی که سرور جدا دارند اینترنت ندارند.</string>
     <string name="apps_server_old_android">این قابلیت اندروید ۱۰ یا بالاتر لازم دارد؛ روی این گوشی اپ‌هایی که سرور جدا دارند اینترنت ندارند.</string>
-    <string name="apps_server_none">برای این کار یک سرور V2Ray دیگر هم لازم است (سرورهای OpenVPN، SSH، AmneziaWG و کانفیگ‌های کامل JSON نمی‌شوند).</string>
+    <string name="apps_server_none">برای این کار یک سرور دیگر هم لازم است (کانفیگ کامل JSON نمی‌شود).</string>
     <string name="apps_never_pause_badge">همیشه باز</string>
     <string name="apps_remove_from_space">حذف از فضای امن</string>
     <string name="dialog_close">بستن</string>
@@ -182,6 +181,7 @@
     <string name="error_openvpn_start">OpenVPN اجرا نشد: %1$s</string>
     <string name="error_openvpn_login">سرور OpenVPN نام کاربری یا رمز را نپذیرفت. از بخش سرورها «ورود» را ویرایش کنید.</string>
     <string name="error_openvpn_stopped">OpenVPN متوقف شد: %1$s</string>
+    <string name="error_own_server">سرور جدای «%1$s» مشکل دارد و اپ‌هایش اینترنت ندارند: %2$s</string>
     <string name="error_own_server_unprotected">قفل VPN اندروید (lockdown) خاموش است، پس اپ‌هایی که سرور جدا دارند با این سرور اصلی محافظت نمی‌شوند. وصل نشد؛ در تنظیمات «اعمال دوباره قوانین فضای امن» را بزنید.</string>
     <string name="error_ssh_login">سرور SSH نام کاربری، رمز یا کلید را نپذیرفت. از بخش سرورها ویرایش کنید.</string>
     <string name="error_ssh_hostkey">کلید سرور SSH عوض شده: سرور دیگری جواب داده (ممکن است کسی وسط راه باشد). وصل نشد. اگر خودتان سرور را عوض کرده‌اید، سرور را ویرایش و ذخیره کنید (یا حذف و دوباره اضافه کنید) تا کلید تازه پذیرفته شود.</string>
@@ -333,7 +333,7 @@
     <string name="apps_install_title">اجازهٔ نصب لازم است</string>
     <string name="apps_server_main_named">سرور اصلی (%1$s)</string>
     <string name="apps_server_title">سرور %1$s</string>
-    <string name="apps_server_limits">سرورهای OpenVPN، SSH، AmneziaWG و کانفیگ‌های کامل JSON را نمی‌شود برای یک اپ جدا انتخاب کرد.</string>
+    <string name="apps_server_limits">کانفیگ کامل JSON را نمی‌شود برای یک اپ جدا انتخاب کرد. هر سرور OpenVPN، SSH یا AmneziaWG که اینجا انتخاب کنی یک اتصال جدا کنار سرور اصلی است و کمی باتری بیشتری مصرف می‌کند.</string>
     <string name="settings_section_connection">اتصال</string>
     <string name="settings_section_protection">محافظت</string>
     <string name="settings_section_battery">باتری</string>

@@ -46,9 +46,17 @@ data class OpenVpnLogin(val username: String?, val password: String?, val keyPas
  * Every start is a separate [Run]; events carry its id so a session can ignore
  * anything from an earlier run.
  */
-class OpenVpnEngine(private val context: Context, private val host: Host) {
+class OpenVpnEngine(
+    private val context: Context,
+    private val host: Host,
+    /** The folder of this one's files; each that runs at the same time needs its own. */
+    private val folder: String = "openvpn",
+) {
 
     interface Host {
+        /** Whether the host still needs what [openTun] returned; otherwise it is closed once OpenVPN has it. */
+        val keepsTun: Boolean get() = true
+
         /** Builds the VPN interface OpenVPN asked for; null refuses. Called on the management thread. */
         fun openTun(tun: OpenVpnTun): ParcelFileDescriptor?
 
@@ -155,7 +163,7 @@ class OpenVpnEngine(private val context: Context, private val host: Host) {
         if (shutDown) throw IOException("TunnelLock is stopping")
         val exe = File(context.applicationInfo.nativeLibraryDir, "libovpnexec.so")
         if (!exe.exists()) throw IOException("OpenVPN is not part of this build")
-        val dir = File(context.noBackupFilesDir, "openvpn").apply { mkdirs() }
+        val dir = File(context.noBackupFilesDir, folder).apply { mkdirs() }
         val run = synchronized(lock) { Run(++nextId, login, dir) }
         run.socketFile.delete()
         try {
@@ -413,6 +421,7 @@ class OpenVpnEngine(private val context: Context, private val host: Host) {
                     reply(run, type, "cancel")
                 } else {
                     run.sendWithFd("needok 'OPENTUN' ok", pfd.fileDescriptor)
+                    if (!host.keepsTun) runCatching { pfd.close() }
                     run.opened = tun
                     AppLog.i(TAG, "tunnel interface ready (mtu ${tun.mtu}, ${tun.dns.size} dns)")
                 }

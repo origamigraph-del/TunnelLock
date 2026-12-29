@@ -1,6 +1,6 @@
 {
-  "id": "2026-12-29-log-sending",
+  "id": "2026-12-29-own-servers-any-protocol",
   "priority": "optional",
-  "fa": "ارسال لاگ دوباره کار می‌کند. لاگ‌ها در صفحهٔ عمومی پروژه در GitHub ثبت می‌شوند و همه می‌توانند آن‌ها را ببینند؛ حالا هر دو برنامه این را کنار دکمهٔ ارسال می‌گویند. ارسال خودکار TunnelProbe بعد از هر تست هم پیش‌فرض خاموش شد.",
-  "en": "Sending logs works again. Logs are posted on the project's public GitHub page, where anyone can read them; both apps now say so next to the send button. TunnelProbe's automatic sending after each test is now off by default."
+  "fa": "حالا سرور جدای هر اپ می‌تواند SSH، AmneziaWG یا OpenVPN هم باشد، نه فقط V2Ray. وقتی سرور اصلی OpenVPN است هم اپ‌هایی که سرور جدا دارند اینترنت دارند.",
+  "en": "An app's own server can now be SSH, AmneziaWG or OpenVPN too, not only V2Ray. Apps with their own server also have internet while the main server is OpenVPN."
 }

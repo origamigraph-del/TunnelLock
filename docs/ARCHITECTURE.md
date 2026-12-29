@@ -108,11 +108,17 @@ reboot.
 - Sniffing is set to `routeOnly` so the sniffed domain is used only for routing and
   never rewrites the destination (the app of each connection is identified by its
   real address, which sniffing must not change).
-- `canRouteApps` / `canCarryAppRoutes` gate the feature: per-app servers need a
-  plain Xray outbound (not a full custom JSON config, not FakeDNS, which has no real
-  addresses to attribute). When the main server can't carry app routes (OpenVPN,
-  custom JSON with FakeDNS, Android 9), those apps are left out of the tunnel so
-  lockdown cuts them off.
+- An app's own server can be anything but a whole JSON config (`canBeAppServer`). SSH,
+  AmneziaWG and OpenVPN servers do not run on Xray: `OwnTunnels.kt` keeps one connection
+  for each beside the main one, and Xray gets it as a local SOCKS5 proxy. One that does
+  not start or drops leaves its apps without internet (`tl-block` or a dead proxy), never
+  on another server. If it is also the main server, both share one connection: a server
+  knows a client by its key, so two with the same one would push each other out.
+- With such apps an **OpenVPN main server** runs beside Xray too (`OpenVpnProxy.kt`),
+  because Xray has to read the interface to tell the apps apart.
+- When the main server can't carry app routes (`canCarryAppRoutes`: custom JSON with
+  FakeDNS, which has no real addresses to attribute; or Android 9), those apps are left
+  out of the tunnel so lockdown cuts them off.
 - `buildStandard` builds the normal config (TUN inbound, server outbound, a `dns`
   outbound, a `block` blackhole, `domainStrategy "AsIs"`); `buildCustom` keeps a
   user-supplied JSON config's outbounds/routing/DNS and only replaces its inbounds
@@ -132,7 +138,11 @@ reboot.
   supported. Events: `Connected`, `Reconnecting`, `Stopped(loginRejected)`,
   `Stalled(serverAnswered)` — the last distinguishes "server never answered" from
   "handshake filtered mid-way" for a clear user message.
-- **AmneziaWG / WireGuard** — `AwgTunnel.kt` runs `libawgexec.so` (`native/awg`:
+  Beside Xray (`OpenVpnProxy.kt`, see per-app routing) OpenVPN gets one end of a
+  `SOCK_SEQPACKET` socket, one packet per message, in place of the TUN; at the other end
+  `libawgexec.so` (`native/awg/packets.go`) runs a network stack and serves it as SOCKS5.
+- **AmneziaWG / WireGuard** — `AwgTunnel.kt` runs `libawgexec.so` through
+  `ProxyProcess.kt` (`native/awg`:
   amneziawg-go with a userspace network stack), which serves a local **SOCKS5** proxy
   (TCP and UDP) with a **random username/password**; Xray sends app traffic there, as
   with SSH. The config, keys included, goes in over **stdin** only, and the process ends
@@ -146,7 +156,7 @@ reboot.
   bound to a **random username/password** so no other app can use it; Xray sends app
   traffic there and each connection becomes a `direct-tcpip` channel. Transports:
   direct, inside TLS (custom SNI), WebSocket, and WebSocket+TLS (for CDN-fronted
-  servers). SSH carries **TCP only** (UDP refused; DNS goes over Xray/TCP). The host
+  servers). SSH carries **TCP only**: of UDP just DNS gets through, asked over TCP. The host
   key is **trust-on-first-use** (or pinned via `hostkey=SHA256:...`); a changed key
   is refused — TLS/WS are only disguises, the host key is what authenticates the
   server.

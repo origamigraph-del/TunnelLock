@@ -90,9 +90,9 @@ kill_app() {
 }
 
 # Writes the server list and the selection, then (re)starts TunnelLock; it connects on its own.
-start_with() { # <xray|ovpn> [password] [package that gets server B as its own]
+start_with() { # <server id> [OpenVPN password] [package with its own server] [that server's id, default xray-b]
     MOCK_LOCATION="${MOCK_LOCATION:-}" APP_NO_LOCATION="${APP_NO_LOCATION:-}" SYSTEM_APPS="${SYSTEM_APPS:-}" \
-        python3 "$ROOT/e2e/prefs.py" "$OUT/xray.link" "$OUT/client.ovpn" "$1" "${2:-$OVPN_PASSWORD}" "$OUT/xray-b.link" ${3:+"$3"} >"$OUT/tunnellock.xml"
+        python3 "$ROOT/e2e/prefs.py" "$OUT/xray.link" "$OUT/client.ovpn" "$1" "${2:-$OVPN_PASSWORD}" "$OUT/xray-b.link" ${3:+"$3"} ${4:+"$4"} >"$OUT/tunnellock.xml"
     adb push "$OUT/tunnellock.xml" /data/local/tmp/tunnellock.xml >/dev/null
     local uid ctx
     uid=$(sh_ stat -c %u "$DATA")
@@ -238,6 +238,177 @@ else
     fail "Battery saving" "checks with the screen off: ${checks:-no sample} $(applog | tail -n +"$((from + 1))" | grep 'Battery' | tail -2 | cut -c1-120 | tr '\n' ' ')"
 fi
 
+# ---- helpers for the servers ----------------------------------------------------------
+
+# The probe's own traffic in a server's access log: STUN (UDP 19302, nothing else uses it)
+# and ipify by name or address (with own servers, sniffing only routes: servers get addresses).
+ipify_ips=$( { dig +short @1.1.1.1 api64.ipify.org A; dig +short @1.1.1.1 api64.ipify.org AAAA; } 2>/dev/null \
+    | grep -E '^[0-9a-fA-F:.]+$' | sed 's/\./\\./g' | paste -sd'|' -)
+PROBE_MARKS=":19302|ipify${ipify_ips:+|$ipify_ips}"
+probe_hits() { tail -n +"$(($2 + 1))" "$OUT/$1-access.log" 2>/dev/null | grep -cE "$PROBE_MARKS" || true; }
+lines_of() { wc -l <"$OUT/$1-access.log" 2>/dev/null || echo 0; }
+
+ssh_lines() { sudo wc -l "$OUT/sshd.log" 2>/dev/null | awk '{print $1}' | grep . || echo 0; }
+ssh_forwards() { sudo tail -n +"$(($1 + 1))" "$OUT/sshd.log" 2>/dev/null | grep -cE "direct_tcpip.*(ipify${ipify_ips:+|$ipify_ips})" || true; }
+ssh_why() { applog | tail -n +"$(($1 + 1))" | grep -E "SSH|TunnelVpn" | tail -3 | cut -c1-160 | tr '\n' ' '; }
+
+awg_why() { applog | tail -n +"$(($1 + 1))" | grep -E "AmneziaWG|TunnelVpn" | tail -4 | cut -c1-160 | tr '\n' ' '; }
+awg_received() { sudo python3 "$ROOT/e2e/awg-server.py" received 2>/dev/null || echo 0; }
+awg_pid() { sh_ ps -A -o PID,NAME | awk '$2 ~ /libawgexec/ {print $1}'; }
+
+ovpn_pids() { sh_ ps -A -o PID,NAME | awk '$2 ~ /libovpnexec/ {print $1}'; }
+
+# Waits until a probe round after line <from> got through.
+wait_online() { # <from> <seconds>
+    local end=$((SECONDS + $2))
+    while [ $SECONDS -lt $end ]; do
+        verdicts "$1" 0 | grep -qE '^(OK|NEW-IP)$' && return 0
+        sleep 3
+    done
+    return 1
+}
+
+# ---- 6b. an app's own server that does not run on Xray, and own servers under OpenVPN ----
+
+own_server_checks() {
+    local id server name m from a0 a s0 r0 seen ids pid
+
+    # The main server is V2Ray; the probe has an SSH, AmneziaWG or OpenVPN server of its own.
+    for id in ssh-tcp awg ovpn; do
+        case $id in
+            ssh-tcp) server=ssh; name="Own SSH server" ;;
+            awg) server=awg; name="Own AmneziaWG server" ;;
+            ovpn) server=openvpn; name="Own OpenVPN server" ;;
+        esac
+        from=$(applines); s0=$(ssh_lines); r0=$(awg_received); m=$(mark); a0=$(lines_of xray)
+        start_with xray "$OVPN_PASSWORD" "$PROBE" $id
+        if ! wait_phase CONNECTED "$from" 120; then
+            fail "$name" "no CONNECTED within 120 s"
+            continue
+        fi
+        # Its connection may take longer than the main one's; until then the probe gets nothing.
+        wait_online "$(mark)" 90 || true
+        m=$(mark); sleep 35; check_online "$name online" "$m"
+        case $id in
+            ssh-tcp) seen=$(ssh_forwards "$s0") ;;
+            awg) seen=$((($(awg_received) - r0) / 10000)) ;;
+            ovpn) seen=$(sudo grep -c "e2e" "$OUT/openvpn-status.log" 2>/dev/null || true) ;;
+        esac
+        a=$(probe_hits xray "$a0")
+        if [ "${seen:-0}" -gt 0 ] && [ "$a" -eq 0 ]; then
+            pass "$name only" "it carried the probe, the main server nothing of it"
+        else
+            fail "$name only" "seen at the server: ${seen:-0}, probe connections on the main server: $a: $(applog | tail -n +"$((from + 1))" | grep -E "own|Own|SSH|Amnezia|OpenVPN" | tail -5 | cut -c1-160 | tr '\n' ' ')"
+        fi
+
+        m=$(mark); from=$(applines); a0=$(lines_of xray)
+        "$ROOT/e2e/servers.sh" stop $server
+        sleep 50
+        check_blocked "$name down" "$m"
+        a=$(probe_hits xray "$a0")
+        if [ "$a" -eq 0 ] && ! applog | tail -n +"$((from + 1))" | grep -q -- "-> RECONNECTING"; then
+            pass "$name down: no fallback" "nothing on the main server, which stayed connected"
+        else
+            fail "$name down: no fallback" "$a probe connections on the main server, or it was dropped"
+        fi
+        m=$(mark)
+        "$ROOT/e2e/servers.sh" start $server
+        if wait_online "$m" 180; then
+            m=$(mark); sleep 25; check_online "$name back" "$m"
+        else
+            fail "$name back" "still offline after 180 s: $(applog | tail -n +"$((from + 1))" | tail -5 | cut -c1-160 | tr '\n' ' ')"
+        fi
+    done
+
+    # A refused login of an app's own server: that app gets nothing, the others stay connected.
+    from=$(applines); a0=$(lines_of xray)
+    start_with xray "$OVPN_PASSWORD" "$PROBE" ssh-wrong
+    if wait_phase CONNECTED "$from" 120; then
+        m=$(mark); sleep 45; check_blocked "Own server refuses the login" "$m"
+        a=$(probe_hits xray "$a0")
+        if [ "$a" -eq 0 ] && applog | tail -n +"$((from + 1))" | grep -q "own server has a problem"; then
+            pass "Own server's login error" "TunnelLock knows, and nothing went to the main server"
+        else
+            fail "Own server's login error" "$a probe connections on the main server, or no message: $(ssh_why "$from")"
+        fi
+    else
+        fail "Own server refuses the login" "the main server did not connect within 120 s"
+    fi
+
+    # The main server is OpenVPN; the probe has V2Ray server B.
+    from=$(applines); b0=$(lines_of xray-b)
+    start_with ovpn "$OVPN_PASSWORD" "$PROBE"
+    if wait_phase CONNECTED "$from" 150; then
+        m=$(mark); sleep 30; check_online "Own server under OpenVPN" "$m"
+        b=$(probe_hits xray-b "$b0")
+        if [ "$b" -gt 0 ]; then pass "Own server under OpenVPN only" "server B carried $b of the probe's connections"; else fail "Own server under OpenVPN only" "server B carried nothing of the probe"; fi
+        m=$(mark); from=$(applines)
+        "$ROOT/e2e/servers.sh" stop xray-b
+        sleep 40
+        check_blocked "Own server under OpenVPN down" "$m"
+        if applog | tail -n +"$((from + 1))" | grep -q -- "-> RECONNECTING"; then fail "OpenVPN unaffected" "TunnelLock dropped the main connection"; else pass "OpenVPN unaffected" "the main connection stayed"; fi
+        "$ROOT/e2e/servers.sh" start xray-b
+    else
+        fail "Own server under OpenVPN" "OpenVPN did not connect within 150 s: $(applog | tail -n +"$((from + 1))" | tail -6 | cut -c1-160 | tr '\n' ' ')"
+    fi
+
+    # Another app has its own server, so the main OpenVPN runs beside Xray, and carries the probe.
+    from=$(applines)
+    start_with ovpn "$OVPN_PASSWORD" com.example.other
+    if wait_phase CONNECTED "$from" 150; then
+        m=$(mark); sleep 30; check_online "OpenVPN beside Xray" "$m"
+        pid=$(awg_pid); m=$(mark)
+        if [ "$(echo "$pid" | grep -c .)" = 1 ]; then
+            sh_ kill -9 "$pid"
+            sleep 20
+            if verdicts "$m" 0 | grep -qE '^(LEAK!!|DIRECT)$'; then fail "OpenVPN's proxy killed" "the probe got out past the VPN"; else pass "OpenVPN's proxy killed" "no leak"; fi
+            if wait_online "$(mark)" 120; then pass "OpenVPN's proxy back" "started again by itself"; else fail "OpenVPN's proxy back" "offline for 120 s: $(applog | tail -8 | cut -c1-160 | tr '\n' ' ')"; fi
+        else
+            fail "OpenVPN's proxy killed" "expected one process, found: ${pid:-none}"
+        fi
+        m=$(mark); from=$(applines)
+        "$ROOT/e2e/servers.sh" stop openvpn
+        sleep 60
+        check_blocked "OpenVPN beside Xray down" "$m"
+        from=$(applines)
+        "$ROOT/e2e/servers.sh" start openvpn
+        if wait_phase CONNECTED "$from" 180; then pass "OpenVPN beside Xray reconnect" "connected again by itself"; else fail "OpenVPN beside Xray reconnect" "no CONNECTED within 180 s"; fi
+    else
+        fail "OpenVPN beside Xray" "no CONNECTED within 150 s: $(applog | tail -n +"$((from + 1))" | tail -6 | cut -c1-160 | tr '\n' ' ')"
+    fi
+
+    # The app's own server is also the main one: one connection serves both.
+    from=$(applines)
+    start_with awg "$OVPN_PASSWORD" "$PROBE" awg
+    if wait_phase CONNECTED "$from" 120; then
+        m=$(mark); sleep 30; check_online "Own server is the main one" "$m"
+        ids=$(awg_pid | grep -c .)
+        if [ "$ids" = 1 ]; then pass "One connection for both" "a single AmneziaWG process"; else fail "One connection for both" "$ids processes"; fi
+    else
+        fail "Own server is the main one" "no CONNECTED within 120 s: $(awg_why "$from")"
+    fi
+
+    from=$(applines)
+    start_with xray
+    wait_phase CONNECTED "$from" 120 || fail "V2Ray after own servers" "no CONNECTED within 120 s"
+    sleep 5
+    if [ -z "$(awg_pid)$(ovpn_pids)" ]; then pass "Own servers end" "no process of theirs is left"; else fail "Own servers end" "still running: $(awg_pid) $(ovpn_pids)"; fi
+}
+
+no_crashes() {
+    if adb logcat -d -b crash | grep -q "$APP"; then
+        fail "No crashes" "$(adb logcat -d -b crash | grep -A 12 "$APP" | head -30 | cut -c1-200 | oneline)"
+    else
+        pass "No crashes" "no crash of TunnelLock or TunnelProbe"
+    fi
+}
+
+if [ "${ONLY:-}" = own ]; then
+    own_server_checks
+    no_crashes
+    report
+fi
+
 # With ONLY=location everything up to the location is left out: a short run while working on it.
 if [ "${ONLY:-}" != location ]; then
 
@@ -321,14 +492,6 @@ fi
 
 # ---- 5b. TunnelProbe on its own server B; the main server A must never carry it --------
 
-# The probe's own traffic in a server's access log: STUN (UDP 19302, nothing else uses it)
-# and ipify by name or address (with own servers, sniffing only routes: servers get addresses).
-ipify_ips=$( { dig +short @1.1.1.1 api64.ipify.org A; dig +short @1.1.1.1 api64.ipify.org AAAA; } 2>/dev/null \
-    | grep -E '^[0-9a-fA-F:.]+$' | sed 's/\./\\./g' | paste -sd'|' -)
-PROBE_MARKS=":19302|ipify${ipify_ips:+|$ipify_ips}"
-probe_hits() { tail -n +"$(($2 + 1))" "$OUT/$1-access.log" 2>/dev/null | grep -cE "$PROBE_MARKS" || true; }
-lines_of() { wc -l <"$OUT/$1-access.log" 2>/dev/null || echo 0; }
-
 from=$(applines)
 start_with xray "$OVPN_PASSWORD" "$PROBE"
 if wait_phase CONNECTED "$from" 120; then
@@ -361,10 +524,6 @@ fi
 m=$(mark); sleep 25; check_online "Own server back" "$m"
 
 # ---- 5c. SSH: in TLS, over WebSocket and plain; down, wrong password, changed host key ---
-
-ssh_lines() { sudo wc -l "$OUT/sshd.log" 2>/dev/null | awk '{print $1}' | grep . || echo 0; }
-ssh_forwards() { sudo tail -n +"$(($1 + 1))" "$OUT/sshd.log" 2>/dev/null | grep -c "direct_tcpip.*ipify" || true; }
-ssh_why() { applog | tail -n +"$(($1 + 1))" | grep -E "SSH|TunnelVpn" | tail -3 | cut -c1-160 | tr '\n' ' '; }
 
 for transport in tls ws tcp; do
     from=$(applines); s0=$(ssh_lines)
@@ -420,10 +579,6 @@ check_blocked "SSH host key change blocks" "$m"
 
 # ---- 5d. AmneziaWG: online, its process killed, the server down, a wrong key ------------
 
-awg_why() { applog | tail -n +"$(($1 + 1))" | grep -E "AmneziaWG|TunnelVpn" | tail -4 | cut -c1-160 | tr '\n' ' '; }
-awg_received() { sudo python3 "$ROOT/e2e/awg-server.py" received 2>/dev/null || echo 0; }
-awg_pid() { sh_ ps -A -o PID,NAME | awk '$2 ~ /libawgexec/ {print $1}'; }
-
 from=$(applines)
 start_with awg
 if wait_phase CONNECTED "$from" 120; then
@@ -476,15 +631,7 @@ if [ -z "$(awg_pid)" ]; then pass "AmneziaWG process ends" "none left with anoth
 m=$(mark); sleep 45; check_online "OpenVPN online" "$m"
 if sudo grep -q "e2e" "$OUT/openvpn-status.log" 2>/dev/null; then pass "OpenVPN server" "the server lists the emulator as a client"; else fail "OpenVPN server" "the client is not in the server's status"; fi
 
-# ---- 6b. an app with its own V2Ray server while the main server is OpenVPN: cut off ------
-
-from=$(applines)
-start_with ovpn "$OVPN_PASSWORD" "$PROBE"
-if wait_phase CONNECTED "$from" 150; then
-    m=$(mark); sleep 30; check_blocked "Own server under OpenVPN" "$m"
-else
-    fail "Own server under OpenVPN" "OpenVPN did not connect within 150 s"
-fi
+own_server_checks
 from=$(applines)
 start_with ovpn
 wait_phase CONNECTED "$from" 150 || fail "OpenVPN again" "no CONNECTED within 150 s"
@@ -810,9 +957,5 @@ if applog | grep -q "secrettoken"; then fail "Link token kept out of the log" "t
 
 # ---- report ---------------------------------------------------------------------------
 
-if adb logcat -d -b crash | grep -q "$APP"; then
-    fail "No crashes" "$(adb logcat -d -b crash | grep -A 12 "$APP" | head -30 | cut -c1-200 | oneline)"
-else
-    pass "No crashes" "no crash of TunnelLock or TunnelProbe"
-fi
+no_crashes
 report

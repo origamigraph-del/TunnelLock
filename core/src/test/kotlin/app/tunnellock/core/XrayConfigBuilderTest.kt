@@ -198,6 +198,11 @@ class XrayConfigBuilderTest {
     fun aWholeJsonConfigCannotBeAnAppsServer() {
         val custom = LinkParser.parse("""{"outbounds":[{"tag":"proxy","protocol":"freedom"}]}""")
         assertFalse(XrayConfigBuilder.canRouteApps(custom))
+        assertFalse(XrayConfigBuilder.canBeAppServer(custom))
+        // Not on Xray: it can be chosen, but Xray only takes the local proxy of its connection.
+        val ssh = LinkParser.parse("ssh://user@a.example:22#s")
+        assertTrue(XrayConfigBuilder.canBeAppServer(ssh))
+        assertFalse(XrayConfigBuilder.canRouteApps(ssh))
         val c = JSONObject(
             XrayConfigBuilder.build(LinkParser.parse("vless://u@a.example:443#a"), appRoutes = listOf(AppRoute(listOf(1010123), custom))),
         )

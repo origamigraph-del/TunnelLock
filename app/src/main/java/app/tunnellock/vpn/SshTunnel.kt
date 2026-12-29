@@ -3,6 +3,7 @@ package app.tunnellock.vpn
 import android.os.SystemClock
 import app.tunnellock.core.model.ServerProfile
 import app.tunnellock.core.parser.SshLink
+import app.tunnellock.core.socks.SocksDatagram
 import app.tunnellock.data.AppLog
 import com.jcraft.jsch.ChannelDirectTCPIP
 import com.jcraft.jsch.HostKey
@@ -16,10 +17,14 @@ import java.io.DataInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketAddress
+import java.net.SocketTimeoutException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -30,6 +35,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SNIHostName
 import javax.net.ssl.SSLContext
@@ -45,8 +51,9 @@ data class SshLogin(val username: String, val password: String?, val privateKey:
  * An SSH account as the tunnel. TunnelLock holds the SSH connection (plain, inside TLS,
  * or after an HTTP upgrade for WebSocket servers) and serves a SOCKS5 proxy on
  * 127.0.0.1 that Xray sends the apps' traffic to; every connection becomes an SSH
- * "direct-tcpip" channel, opened by the server. SSH carries TCP only: UDP is refused,
- * so apps fall back to TCP and DNS goes through Xray's resolver over TCP.
+ * "direct-tcpip" channel, opened by the server. SSH carries TCP only: of UDP just DNS
+ * gets through, each question over a TCP connection to the same resolver, and apps fall
+ * back to TCP for the rest.
  *
  * The proxy wants a random login, so no other app on the phone can use it. The
  * server's host key is remembered on the first connection (or pinned by the link) and
@@ -74,6 +81,11 @@ class SshTunnel(private val hostKeys: HostKeys, private val onProblem: (IOExcept
         /** A rejected login or a changed host key will not change in seconds. */
         const val RETRY_AFTER_REFUSAL_MS = 60_000L
         const val KEEPALIVE_MS = 15_000
+
+        const val DNS_TIMEOUT_MS = 10_000
+        const val DNS_IDLE_MS = 3_000L
+
+        val timer = Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "ssh-timer").apply { isDaemon = true } }
 
         /** TCP, TLS, the upgrade and SSH each get [CONNECT_TIMEOUT_MS]. */
         const val ATTEMPT_LIMIT_MS = 90_000L
@@ -397,7 +409,7 @@ class SshTunnel(private val hostKeys: HostKeys, private val onProblem: (IOExcept
             val allowed = MessageDigest.isEqual(u, user.toByteArray()) && MessageDigest.isEqual(pw, password.toByteArray())
             output.write(byteArrayOf(1, if (allowed) 0 else 1))
             if (!allowed) return
-            // Request: CONNECT only (SSH cannot carry UDP).
+            // Request: CONNECT, or UDP ASSOCIATE for DNS alone (SSH cannot carry UDP).
             if (input.readUnsignedByte() != 5) return
             val command = input.readUnsignedByte()
             input.readUnsignedByte()
@@ -408,6 +420,7 @@ class SshTunnel(private val hostKeys: HostKeys, private val onProblem: (IOExcept
                 else -> return reply(output, 8)
             } ?: return reply(output, 4)
             val port = input.readUnsignedShort()
+            if (command == 3) return associate(output)
             if (command != 1) return reply(output, 7)
             val downstream = Downstream(client)
             channel = try {
@@ -447,6 +460,72 @@ class SshTunnel(private val hostKeys: HostKeys, private val onProblem: (IOExcept
         } finally {
             runCatching { channel?.disconnect() }
             runCatching { client.close() }
+        }
+    }
+
+    /**
+     * UDP, for DNS only: each question is asked over TCP through the server. An app with
+     * this server as its own needs it: its DNS comes here too, never to the main server.
+     * Anything else ends it at once, so the app sees that UDP does not work and uses TCP.
+     * It also ends soon after the last answer: every question tends to open a new one.
+     */
+    private fun associate(output: OutputStream) {
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { socket ->
+            val port = socket.localPort
+            output.write(byteArrayOf(5, 0, 0, 1, 127, 0, 0, 1, (port shr 8).toByte(), port.toByte()))
+            socket.soTimeout = 1_000
+            val packet = DatagramPacket(ByteArray(65_535), 65_535)
+            val asked = AtomicInteger()
+            val lastUse = AtomicLong(SystemClock.elapsedRealtime())
+            var asker: SocketAddress? = null
+            while (asked.get() > 0 || SystemClock.elapsedRealtime() - lastUse.get() < DNS_IDLE_MS) {
+                packet.length = packet.data.size
+                try {
+                    socket.receive(packet)
+                } catch (e: SocketTimeoutException) {
+                    continue
+                }
+                // Only whoever sent first may use it.
+                val from = packet.socketAddress
+                if (asker == null) asker = from
+                if (from != asker) continue
+                val query = SocksDatagram.parse(packet.data, packet.length)
+                if (query == null || query.port != 53 || query.payload.isEmpty()) return
+                asked.incrementAndGet()
+                workers.execute {
+                    runCatching {
+                        val answer = query.answer(askOverTcp(query))
+                        socket.send(DatagramPacket(answer, answer.size, from))
+                    }
+                    lastUse.set(SystemClock.elapsedRealtime())
+                    asked.decrementAndGet()
+                }
+            }
+        }
+    }
+
+    private fun askOverTcp(query: SocksDatagram): ByteArray {
+        val channel = session().openChannel("direct-tcpip") as ChannelDirectTCPIP
+        try {
+            channel.setHost(query.host)
+            channel.setPort(query.port)
+            channel.setOrgIPAddress("127.0.0.1")
+            channel.setOrgPort(0)
+            val answers = DataInputStream(channel.inputStream)
+            val questions = channel.outputStream
+            channel.connect(DNS_TIMEOUT_MS)
+            // An answer that never comes must not hold this thread: closing the channel ends the read.
+            val limit = timer.schedule({ channel.disconnect() }, DNS_TIMEOUT_MS.toLong(), TimeUnit.MILLISECONDS)
+            try {
+                val size = query.payload.size
+                questions.write(byteArrayOf((size shr 8).toByte(), size.toByte()) + query.payload)
+                questions.flush()
+                return ByteArray(answers.readUnsignedShort()).also { answers.readFully(it) }
+            } finally {
+                limit.cancel(false)
+            }
+        } finally {
+            channel.disconnect()
         }
     }
 

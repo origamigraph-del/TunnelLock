@@ -13,7 +13,7 @@ on:
         description: Android API level of the emulator
         default: "30"
       only:
-        description: "location: only the location checks (a short run)"
+        description: "location or own: only the location checks, or those of apps with their own server (a short run)"
         default: ""
 
 permissions:
@@ -33,7 +33,7 @@ jobs:
   e2e:
     # Pinned: the emulator setup below is known to work on 24.04.
     runs-on: ubuntu-24.04
-    timeout-minutes: 85
+    timeout-minutes: 110
     steps:
       # The emulator's data partition needs several GB; the runner's disk is mostly
       # preinstalled tools this job does not use.
