@@ -140,24 +140,41 @@ object Policy {
     fun protectedPackages(context: Context): List<String> = protectedApps(context).map { it.packageName }
 
     /**
-     * Withholds the real location from the protected apps (the profile owner denies the
-     * location permissions), so the secure space never exposes the true position when no
-     * fake location is being fed. Reversible: [blocked] false hands the permission back to
-     * the user. Never touches TunnelLock or the leak-test tool.
+     * Withholds the location from the protected apps for which [denied] is true (the profile
+     * owner denies the location permissions), so they never learn the true position, nor a faked
+     * one. Reversible: false hands the permission back to the user. Never touches TunnelLock or
+     * the leak-test tool.
      */
-    fun applyLocationBlock(context: Context, blocked: Boolean, packages: Collection<String> = protectedPackages(context)) {
+    fun applyLocationBlock(context: Context, packages: Collection<String> = protectedPackages(context), denied: (String) -> Boolean) {
         if (!isProfileOwner(context)) return
         val dpm = dpm(context)
         val admin = admin(context)
-        val state = if (blocked) {
-            DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
-        } else {
-            DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
-        }
         val locationPermissions = listOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION)
         (packages - PROBE_PACKAGE - context.packageName).forEach { pkg ->
+            val state = if (denied(pkg)) {
+                DevicePolicyManager.PERMISSION_GRANT_STATE_DENIED
+            } else {
+                DevicePolicyManager.PERMISSION_GRANT_STATE_DEFAULT
+            }
             locationPermissions.forEach { perm -> runCatching { dpm.setPermissionGrantState(admin, pkg, perm, state) } }
         }
+    }
+
+    /**
+     * No location for any app in the secure space, TunnelLock's leak-test tool included, while they
+     * keep their permission: Android drops every fix on the way to this profile. The personal
+     * side is not affected.
+     */
+    fun applyGpsOff(context: Context, off: Boolean) {
+        if (!isProfileOwner(context)) return
+        val dpm = dpm(context)
+        runCatching {
+            if (off) {
+                dpm.addUserRestriction(admin(context), UserManager.DISALLOW_SHARE_LOCATION)
+            } else {
+                dpm.clearUserRestriction(admin(context), UserManager.DISALLOW_SHARE_LOCATION)
+            }
+        }.onFailure { Log.e(TAG, "location restriction failed", it) }
     }
 
     /** System apps cannot be installed from an APK; the profile owner switches them on instead. */

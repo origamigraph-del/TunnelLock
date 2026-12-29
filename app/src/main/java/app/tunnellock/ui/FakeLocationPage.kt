@@ -40,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -63,14 +64,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunnellock.R
 import app.tunnellock.TunnelLockApp
 import app.tunnellock.core.geo.CoordinateParser
 import app.tunnellock.core.geo.Coordinates
+import app.tunnellock.core.geo.Countries
+import app.tunnellock.core.geo.LocationMatch
 import app.tunnellock.data.SavedLocation
 import app.tunnellock.ui.theme.TunnelIcons
 import app.tunnellock.ui.theme.tl
+import app.tunnellock.vpn.LocationCheck
 import app.tunnellock.vpn.MockLocationService
 import app.tunnellock.vpn.MockLocationState
 import app.tunnellock.vpn.MockStatus
@@ -124,12 +129,28 @@ fun FakeLocationPage(onBack: () -> Unit) {
         }
     }
 
+    // Looked up inside the app: the chosen place is not sent anywhere.
+    val countries by produceState(emptyList<String>(), parsed) {
+        value = parsed?.let { withContext(Dispatchers.Default) { Countries.at(it) } }.orEmpty()
+    }
+    var zone by remember { mutableStateOf(LocationCheck.timeZoneCountry()) }
+    LifecycleResumeEffect(Unit) {
+        // Back from the clock settings.
+        zone = LocationCheck.timeZoneCountry()
+        onPauseOrDispose { }
+    }
+    val natural by store.naturalLocation.collectAsStateWithLifecycle()
+
     FakeLocationContent(
         text = text,
         parsed = parsed,
         on = current.isNotBlank(),
         status = status,
         saved = saved,
+        natural = natural,
+        otherZone = LocationMatch(countries, server = null, timeZone = zone).takeIf { it.placeAndTimeZone == false },
+        onNatural = store::setNaturalLocation,
+        onClock = { runCatching { context.startActivity(Intent(Settings.ACTION_DATE_SETTINGS)) } },
         onText = { text = it },
         onBack = onBack,
         onMap = { showMap = true },
@@ -158,6 +179,11 @@ fun FakeLocationContent(
     on: Boolean,
     status: MockStatus,
     saved: List<SavedLocation>,
+    natural: Boolean,
+    /** Set when the phone's clock is on another country's time than the chosen place. */
+    otherZone: LocationMatch?,
+    onNatural: (Boolean) -> Unit,
+    onClock: () -> Unit,
     onText: (String) -> Unit,
     onBack: () -> Unit,
     onMap: () -> Unit,
@@ -233,6 +259,20 @@ fun FakeLocationContent(
                 // A link was pasted: show the point that was read from it.
                 Text(stringResource(R.string.mock_parsed, ltr(parsed.format())), style = MaterialTheme.typography.bodySmall, modifier = margin)
             }
+            val place = otherZone?.place?.firstOrNull()
+            val zone = otherZone?.timeZone
+            if (place != null && zone != null) {
+                NoticeCard(
+                    title = stringResource(R.string.mock_zone_title),
+                    text = stringResource(R.string.mock_zone_text, countryName(place), countryName(zone)),
+                    action = stringResource(R.string.mock_zone_open),
+                    onAction = onClock,
+                    modifier = margin,
+                )
+            }
+            Group {
+                SwitchRow(stringResource(R.string.mock_natural), stringResource(R.string.mock_natural_desc), natural, onChange = onNatural)
+            }
             if (saved.isNotEmpty()) {
                 Column {
                     SectionTitle(stringResource(R.string.mock_saved_title))
@@ -245,6 +285,7 @@ fun FakeLocationContent(
                 }
             }
             Text(stringResource(R.string.hub_mock_hint), style = MaterialTheme.typography.bodySmall, color = tl.muted, modifier = margin)
+            Text(stringResource(R.string.mock_flag_note), style = MaterialTheme.typography.bodySmall, color = tl.muted, modifier = margin)
             Text(stringResource(R.string.hub_mock_secure_note), style = MaterialTheme.typography.bodySmall, color = tl.muted, modifier = margin)
         }
     }

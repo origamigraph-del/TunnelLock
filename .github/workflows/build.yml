@@ -30,7 +30,7 @@ env:
   # signature, otherwise they cannot update the installed app.
   RELEASE_CERT_SHA256: 5e5cb12b9e9aca85bc7c05843f794dac744ccb0c2b39b9f2eba8dfce6b739eed
   # The issue the apps read new versions from (release/notes.json is posted there).
-  UPDATE_ISSUE: 2
+  UPDATE_ISSUE: 3
 
 jobs:
   build:

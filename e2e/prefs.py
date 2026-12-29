@@ -35,7 +35,10 @@ servers = [
 
 # SSH accounts: plain, in TLS, over WebSocket, and one with a wrong password.
 ssh_password = os.environ.get("SSH_PASSWORD", "e2e-ssh-pass-9")
+# The secure space's location mode, the apps with a choice of their own, and switched-on system apps.
 mock_location = os.environ.get("MOCK_LOCATION", "")
+app_no_location = os.environ.get("APP_NO_LOCATION") or "{}"
+system_apps = os.environ.get("SYSTEM_APPS", "").split()
 for server_id, link, address, login_password in (
     ("ssh-tcp", "ssh://e2essh@10.0.2.2:2222?transport=tcp#e2e%20SSH", "10.0.2.2:2222", ssh_password),
     ("ssh-tls", "ssh://e2essh@10.0.2.2:2443?transport=tls&sni=ssh.e2e.test#e2e%20SSH%20TLS", "10.0.2.2:2443", ssh_password),
@@ -67,12 +70,18 @@ def boolean(name, value):
     return '    <boolean name="%s" value="%s" />\n' % (name, "true" if value else "false")
 
 
+def string_set(name, values):
+    return '    <set name="%s">%s</set>\n' % (name, "".join("<string>%s</string>" % escape(v) for v in values))
+
+
 sys.stdout.write(
     "<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n"
     + string("servers", json.dumps(servers))
     + string("selected", selected)
     + string("appServers", json.dumps(app_servers))
     + string("mockLocation", mock_location)
+    + string("appNoLocation", app_no_location)
+    + string_set("addedSystemApps", system_apps)
     + boolean("autoConnect", True)
     + boolean("pauseWhenDisconnected", True)
     + "</map>\n"

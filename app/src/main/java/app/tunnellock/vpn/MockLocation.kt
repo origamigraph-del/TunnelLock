@@ -5,12 +5,15 @@ import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
 import app.tunnellock.core.geo.Coordinates
+import app.tunnellock.core.geo.NaturalFix
 import app.tunnellock.data.AppLog
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.security.SecureRandom
 import kotlin.concurrent.thread
 
 /** Whether the fake location is running, so the screen can explain what to do. */
@@ -26,9 +29,6 @@ enum class MockStatus {
      * must pick it as the mock-location app in Developer Options.
      */
     NEEDS_DEVELOPER_OPTION,
-
-    /** The protected apps are given no location at all (the real one is withheld). */
-    BLOCKED,
 }
 
 object MockLocationState {
@@ -83,15 +83,23 @@ class MockLocation(private val context: Context) {
     }
     private val lock = Any()
     private var target: Coordinates? = null
+    private var natural = false
+
+    /** The wandering of each provider while [natural] is on. */
+    private val wander = mutableMapOf<String, NaturalFix>()
     private var worker: Thread? = null
     private val added = mutableSetOf<String>()
 
     val status: StateFlow<MockStatus> get() = MockLocationState.status
 
-    /** Feeds [coordinates], starting if needed; or stops when it is null. */
-    fun apply(coordinates: Coordinates?) {
+    /**
+     * Feeds [coordinates], starting if needed; or stops when it is null. With [natural] the
+     * location wanders a few metres, as a real receiver's does.
+     */
+    fun apply(coordinates: Coordinates?, natural: Boolean = false) {
         synchronized(lock) {
             target = coordinates
+            this.natural = natural
             if (coordinates == null) {
                 stopLocked()
             } else if (worker == null) {
@@ -160,7 +168,31 @@ class MockLocation(private val context: Context) {
         )
     }
 
-    private fun location(provider: String, at: Coordinates) = Location(provider).apply {
+    private fun location(provider: String, at: Coordinates): Location =
+        if (natural) naturalLocation(provider, at) else exactLocation(provider, at)
+
+    /**
+     * Like a phone that lies still. No altitude: the true one at that place is not known, and a
+     * receiver leaves it out too when it has too few satellites. (A made-up one, or the zero of
+     * [exactLocation], would not fit the place.)
+     */
+    private fun naturalLocation(provider: String, at: Coordinates) = Location(provider).apply {
+        val fromNetwork = provider == LocationManager.NETWORK_PROVIDER
+        val fix = wander.getOrPut(provider) { SecureRandom().let { if (fromNetwork) NaturalFix.network(it) else NaturalFix.gps(it) } }.next(at)
+        latitude = fix.latitude
+        longitude = fix.longitude
+        accuracy = fix.accuracyM
+        time = System.currentTimeMillis()
+        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+        if (provider == LocationManager.GPS_PROVIDER) {
+            // Satellites report whole seconds.
+            time = time / 1000 * 1000
+            speed = 0f
+            extras = Bundle().apply { putInt("satellites", fix.satellites) }
+        }
+    }
+
+    private fun exactLocation(provider: String, at: Coordinates) = Location(provider).apply {
         latitude = at.latitude
         longitude = at.longitude
         accuracy = 5f

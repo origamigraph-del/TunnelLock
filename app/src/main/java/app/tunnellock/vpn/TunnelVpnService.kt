@@ -26,6 +26,7 @@ import app.tunnellock.core.xray.CoreOptions
 import app.tunnellock.core.xray.XrayConfigBuilder
 import app.tunnellock.data.AppLog
 import app.tunnellock.data.AppStore
+import app.tunnellock.data.SpaceLocation
 import app.tunnellock.data.StoredServer
 import app.tunnellock.data.UpdateChecker
 import app.tunnellock.data.SubscriptionUpdater
@@ -42,6 +43,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Semaphore
@@ -101,8 +103,6 @@ class TunnelVpnService : VpnService() {
         private const val TUN_IPV4 = "10.233.97.1"
         private const val TUN_IPV6 = "fd8e:6d17:21c0::1"
 
-        /** The fake-location setting's value for "give the apps no location at all". */
-        const val MOCK_BLOCKED = "blocked"
         private const val INITIAL_ATTEMPTS = 3
         private const val MAX_BACKOFF_MS = 30_000L
 
@@ -228,7 +228,7 @@ class TunnelVpnService : VpnService() {
             if (intent.action == Intent.ACTION_PACKAGE_ADDED) {
                 AppGate.closeNewApp(context, pkg)
                 // A new protected app follows the location mode too, so it cannot leak the real position.
-                if (store.mockLocation.value == MOCK_BLOCKED) Policy.applyLocationBlock(context, blocked = true, packages = listOf(pkg))
+                if (store.locationDenied(pkg)) Policy.applyLocationBlock(context, listOf(pkg)) { true }
             }
         }
     }
@@ -327,14 +327,13 @@ class TunnelVpnService : VpnService() {
                 delay(BATTERY_SAMPLE_MS)
             }
         }
-        // Location for the secure-space apps: real, or none. (Faking a location needs the
+        // Location for the secure-space apps: the phone's, or none. (Faking a location needs the
         // mock-location app in Developer Options, which can only be the personal copy, so the
         // fake location runs there, device-wide, in MockLocationService.)
         scope.launch {
-            store.mockLocation.collect { value ->
-                val blocked = value == MOCK_BLOCKED
-                Policy.applyLocationBlock(this@TunnelVpnService, blocked = blocked)
-                MockLocationState.status.value = if (blocked) MockStatus.BLOCKED else MockStatus.OFF
+            combine(store.mockLocation, store.appNoLocation) { mode, _ -> mode }.collect { mode ->
+                Policy.applyGpsOff(this@TunnelVpnService, off = mode == SpaceLocation.GPS_OFF)
+                Policy.applyLocationBlock(this@TunnelVpnService) { store.locationDenied(it) }
             }
         }
     }

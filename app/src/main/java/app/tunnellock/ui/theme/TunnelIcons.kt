@@ -37,6 +37,7 @@ object TunnelIcons {
     val Terminal = icon("terminal", box(3.5f, 5f, 17f, 14f, 2.5f) + "M7.5 10l2.5 2-2.5 2M13 15h3.5")
     val Text = icon("text", "M5 7h14M5 12h14M5 17h8", mirror = true)
     val Pin = icon("pin", "M12 21s6.5-5.7 6.5-11a6.5 6.5 0 1 0-13 0C5.5 15.3 12 21 12 21z" + circle(12f, 10f, 2.3f))
+    val PinOff = icon("pin-off", "M12 21s6.5-5.7 6.5-11a6.5 6.5 0 0 0-10.9-4.8M5.6 9.2C5 14.9 12 21 12 21M4 4l16 16")
     val Tile = icon("tile", box(3.5f, 6.5f, 17f, 11f, 5.5f) + circle(15f, 12f, 2.5f))
     val Log = icon("log", "M6 4h12v16H6zM9 9h6M9 13h6M9 17h3")
     val Alert = icon("alert", "M12 4l9 16H3zM12 10v4.5M12 17.3h.01")

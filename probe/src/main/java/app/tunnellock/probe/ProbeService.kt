@@ -158,22 +158,34 @@ class ProbeService : Service() {
         val now = SystemClock.elapsedRealtime()
         if (lastLocationLog != 0L && now - lastLocationLog < 30_000L) return
         lastLocationLog = now
+        val manager = getSystemService(android.location.LocationManager::class.java)
+        val switchOn = androidx.core.location.LocationManagerCompat.isLocationEnabled(manager)
         if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.ACCESS_FINE_LOCATION)
             != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
+            ProbeState.setLocation(LocationSeen(permission = false, switchOn = switchOn))
             ProbeState.log(this, "-- location: no permission (grant it to check what apps see)")
             return
         }
         ensureLocating()
-        val manager = getSystemService(android.location.LocationManager::class.java)
-        val seen = listOf("gps", "network", "fused", "passive").mapNotNull { provider ->
-            val location = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: return@mapNotNull null
-            val ageS = (now - location.elapsedRealtimeNanos / 1_000_000).coerceAtLeast(0) / 1000
-            val mock = if (android.os.Build.VERSION.SDK_INT >= 31 && location.isMock) " [mock]" else ""
-            "$provider ${"%.5f".format(location.latitude)},${"%.5f".format(location.longitude)}$mock ${ageS}s"
+        val fixes = listOf("gps", "network", "fused", "passive").mapNotNull { provider ->
+            runCatching { manager.getLastKnownLocation(provider) }.getOrNull()?.let { provider to it }
         }
-        ProbeState.log(this, "-- location: " + if (seen.isEmpty()) "none yet" else seen.joinToString(" | "))
+        val seen = fixes.map { (provider, location) ->
+            val ageS = (now - location.elapsedRealtimeNanos / 1_000_000).coerceAtLeast(0) / 1000
+            val mock = if (isMock(location)) " [mock]" else ""
+            "$provider ${point(location)}$mock ${ageS}s"
+        }
+        val newest = fixes.maxByOrNull { it.second.elapsedRealtimeNanos }?.second
+        ProbeState.setLocation(LocationSeen(permission = true, switchOn = switchOn, point = newest?.let { point(it) }, mock = newest != null && isMock(newest)))
+        ProbeState.log(this, "-- location: " + (if (seen.isEmpty()) "none yet" else seen.joinToString(" | ")) + " (switch ${if (switchOn) "on" else "off"})")
     }
+
+    private fun point(location: android.location.Location) = String.format(java.util.Locale.US, "%.5f,%.5f", location.latitude, location.longitude)
+
+    @Suppress("DEPRECATION")
+    private fun isMock(location: android.location.Location) =
+        if (Build.VERSION.SDK_INT >= 31) location.isMock else location.isFromMockProvider
 
     /**
      * Start listening to every provider once permission is granted, so a fix actually arrives

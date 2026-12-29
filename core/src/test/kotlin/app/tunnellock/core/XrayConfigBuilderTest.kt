@@ -272,4 +272,20 @@ class XrayConfigBuilderTest {
         assertEquals(null, vmess("""{"enabled":false,"concurrency":8}"""))
         assertEquals(null, vmess("""{"enabled":true,"concurrency":-1}"""))
     }
+
+    @Test
+    fun `a request of our own uses the same way out and only a socket file`() {
+        val main = LinkParser.parse("vless://u@main.example.com:443?type=ws#Main")
+        val other = LinkParser.parse("trojan://p@other.example.com:443#Other")
+        val running = XrayConfigBuilder.build(main, appRoutes = listOf(AppRoute(listOf(10123), other)))
+        val asked = JSONObject(XrayConfigBuilder.forOwnRequest(running, "/data/own.sock"))
+        val inbounds = asked.getJSONArray("inbounds")
+        assertEquals(1, inbounds.length())
+        assertEquals("/data/own.sock", inbounds.getJSONObject(0).getString("listen"))
+        assertFalse("no port anyone else could reach", inbounds.getJSONObject(0).has("port"))
+        // The first outbound is where unmatched traffic goes: still the main server.
+        assertEquals(JSONObject(running).getJSONArray("outbounds").toString(), asked.getJSONArray("outbounds").toString())
+        val rules = asked.getJSONObject("routing").getJSONArray("rules")
+        assertTrue((0 until rules.length()).none { rules.getJSONObject(it).has("process") })
+    }
 }

@@ -34,6 +34,7 @@ object XrayConfigBuilder {
     const val DNS_TAG = "dns-out"
     const val APP_TAG_PREFIX = "tl-app-"
     const val APP_BLOCK_TAG = "tl-block"
+    const val OWN_TAG = "tl-own"
 
     /**
      * Xray names a connection's app by its UID once TunnelLock registers a lookup;
@@ -95,6 +96,35 @@ object XrayConfigBuilder {
         for (i in 0 until existing.length()) rules.put(existing.get(i))
         routing.put("rules", rules)
         return root
+    }
+
+    /**
+     * The same way out as [running] (the config of the tunnel in use), for a request of TunnelLock's
+     * own: it comes in through a socket file in TunnelLock's private folder. A port on 127.0.0.1
+     * would do too, but every app on the phone could see and use it.
+     */
+    fun forOwnRequest(running: String, socketFile: String): String {
+        val root = JSONObject(running)
+        root.put(
+            "inbounds",
+            JSONArray().put(
+                JSONObject().put("tag", OWN_TAG).put("listen", socketFile).put("protocol", "http").put("settings", JSONObject()),
+            ),
+        )
+        // Rules by app are about the tunnel's connections; this one belongs to none of them.
+        root.optJSONObject("routing")?.let { routing ->
+            val rules = routing.optJSONArray("rules") ?: JSONArray()
+            val kept = JSONArray()
+            for (i in 0 until rules.length()) {
+                val rule = rules.optJSONObject(i)
+                if (rule?.has("process") != true) kept.put(rules.get(i))
+            }
+            routing.put("rules", kept)
+        }
+        // Their ports are taken by the tunnel's core.
+        root.remove("api")
+        root.remove("metrics")
+        return root.toString()
     }
 
     private fun buildStandard(profile: ServerProfile, options: CoreOptions): String {

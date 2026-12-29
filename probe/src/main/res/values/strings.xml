@@ -31,4 +31,11 @@
     <string name="battery_on">محدودیت باتری برداشته شده ✓</string>
     <string name="precise">حالت دقیق: پینگ هر ۱ ثانیه</string>
     <string name="precise_hint">هر قطعی ۲٫۵ ثانیه یا بیشتر را با ساعت شروع و پایانش ثبت می‌کند. فقط یک بستهٔ کوچک در ثانیه می‌فرستد؛ با آن فاصلهٔ تست را ۳۰ یا ۶۰ ثانیه بگذارید.</string>
+    <string name="location_title">موقعیتی که اپ‌ها می‌بینند</string>
+    <string name="location_no_permission">اجازهٔ موقعیت داده نشده</string>
+    <string name="location_none">هیچ موقعیتی نرسیده</string>
+    <string name="location_mock">علامت «ساختگی» دارد: اپی که نگاه کند می‌فهمد جعلی است.</string>
+    <string name="location_not_mock">علامت «ساختگی» ندارد.</string>
+    <string name="location_switch_on">از دید اپ‌ها GPS گوشی روشن است.</string>
+    <string name="location_switch_off">از دید اپ‌ها GPS گوشی خاموش است.</string>
 </resources>

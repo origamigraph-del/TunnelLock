@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunnellock.R
+import app.tunnellock.data.SpaceLocation
 import app.tunnellock.data.StoredServer
 import app.tunnellock.strict.CloneActivity
 import app.tunnellock.strict.CloneQueue
@@ -63,6 +64,8 @@ fun AppsScreen(vm: MainViewModel) {
     var toRemove by remember { mutableStateOf<ProtectedApp?>(null) }
     var options by remember { mutableStateOf<String?>(null) }
     var pickServer by remember { mutableStateOf<String?>(null) }
+    val testing by vm.testing.collectAsStateWithLifecycle()
+    val spaceLocation by vm.store.mockLocation.collectAsStateWithLifecycle()
 
     LifecycleResumeEffect(Unit) {
         canInstall = context.packageManager.canRequestPackageInstalls()
@@ -126,21 +129,29 @@ fun AppsScreen(vm: MainViewModel) {
                             "main",
                             list.filter { it.ownServer == null && !it.ownServerMissing },
                             header = {
-                                ServerHeader(main?.name ?: stringResource(R.string.home_no_server), stringResource(R.string.apps_group_main), latency = main?.latencyMs)
+                                ServerHeader(
+                                    main?.name ?: stringResource(R.string.home_no_server),
+                                    stringResource(R.string.apps_group_main),
+                                    protocol = main?.protocol,
+                                    latency = main?.latencyMs,
+                                )
                             },
                             state = { appState(it, connected) },
                         ) { options = it.packageName }
-                        list.filter { it.ownServer != null && !it.ownServerMissing }.groupBy { it.ownServer.orEmpty() }.toSortedMap()
-                            .forEach { (name, group) ->
+                        // By id: two servers can have the same name.
+                        list.filter { it.ownServerId != null }.groupBy { it.ownServerId }.entries.sortedBy { it.value.first().ownServer }
+                            .forEach { (id, group) ->
+                                val name = group.first().ownServer.orEmpty()
                                 appGroup(
-                                    "own-$name",
+                                    "own-$id",
                                     group,
                                     header = {
+                                        val server = servers.find { it.id == id }
                                         if (ownServersWork) {
-                                            ServerHeader(name, stringResource(R.string.apps_group_own), latency = servers.find { it.name == name }?.latencyMs)
+                                            ServerHeader(name, stringResource(R.string.apps_group_own), server?.protocol, server?.latencyMs)
                                         } else {
                                             val why = if (mainIsOpenVpn) R.string.apps_server_openvpn else R.string.apps_server_old_android
-                                            ServerHeader(name, stringResource(why), bad = true)
+                                            ServerHeader(name, stringResource(why), server?.protocol, bad = true)
                                         }
                                     },
                                     state = { appState(it, connected && ownServersWork) },
@@ -158,8 +169,11 @@ fun AppsScreen(vm: MainViewModel) {
         AppOptionsSheet(
             app = app,
             state = appState(app, connected && (app.ownServer == null || ownServersWork)),
-            mainName = main?.name,
+            main = main,
+            own = servers.find { it.id == app.ownServerId },
+            spaceLocation = spaceLocation,
             onNeverPause = { vm.setNeverPause(app, it) },
+            onLocationDenied = { vm.setLocationDenied(app, it) },
             onServer = {
                 options = null
                 pickServer = app.packageName
@@ -173,10 +187,17 @@ fun AppsScreen(vm: MainViewModel) {
     }
 
     apps?.find { it.packageName == pickServer }?.let { app ->
+        // Follows the list, so that a ping shows up as soon as it is measured.
+        val possible = remember(app.packageName, servers.size) { vm.appServerChoices().map { it.id }.toSet() }
+        val choices = servers.filter { it.id in possible }
+        // Those never tested yet are tested now: without a ping there is nothing to compare.
+        LaunchedEffect(app.packageName) { vm.test((listOfNotNull(main) + choices).distinctBy { it.id }.filter { it.latencyMs == null }) }
         ServerPickerSheet(
             app = app,
-            choices = remember(app.packageName) { vm.appServerChoices() },
-            mainLatency = main?.latencyMs,
+            choices = choices,
+            main = main,
+            testing = testing,
+            onTest = { vm.test((listOfNotNull(main) + choices).distinctBy { it.id }) },
             mainIsOpenVpn = mainIsOpenVpn,
             onPick = { server ->
                 pickServer = null
@@ -231,6 +252,9 @@ private fun LazyListScope.appGroup(
                 leading = { AppIcon(app.info) },
                 onClick = { onClick(app) },
             ) {
+                if (app.locationDenied) {
+                    Icon(TunnelIcons.PinOff, contentDescription = stringResource(R.string.apps_no_location), tint = tl.muted, modifier = Modifier.size(20.dp))
+                }
                 if (app.neverPause) Badge(stringResource(R.string.apps_never_pause_badge))
                 Chevron()
             }
@@ -246,12 +270,13 @@ private fun Badge(text: String) {
         text,
         style = MaterialTheme.typography.labelSmall,
         color = tl.onSoft,
+        maxLines = 1,
         modifier = Modifier.background(tl.soft, RoundedCornerShape(9.dp)).padding(horizontal = 9.dp, vertical = 2.dp),
     )
 }
 
 @Composable
-private fun ServerHeader(name: String, text: String, latency: Long? = null, bad: Boolean = false) {
+private fun ServerHeader(name: String, text: String, protocol: String? = null, latency: Long? = null, bad: Boolean = false) {
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -264,7 +289,10 @@ private fun ServerHeader(name: String, text: String, latency: Long? = null, bad:
             modifier = Modifier.size(22.dp),
         )
         Column(Modifier.weight(1f)) {
-            Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (protocol != null) Badge(protocol)
+            }
             Text(text, style = MaterialTheme.typography.bodySmall, color = if (bad) tl.red else tl.muted)
         }
         Latency(latency)
@@ -290,8 +318,11 @@ fun InstallPermissionNotice(modifier: Modifier = Modifier) {
 private fun AppOptionsSheet(
     app: ProtectedApp,
     state: String,
-    mainName: String?,
+    main: StoredServer?,
+    own: StoredServer?,
+    spaceLocation: String,
     onNeverPause: (Boolean) -> Unit,
+    onLocationDenied: (Boolean) -> Unit,
     onServer: () -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
@@ -316,16 +347,32 @@ private fun AppOptionsSheet(
             onChange = onNeverPause,
         )
         Line()
+        if (spaceLocation == SpaceLocation.GPS_OFF) {
+            // Nothing to choose: no app gets one.
+            InfoRow(stringResource(R.string.apps_no_location), stringResource(R.string.apps_no_location_gps_off))
+        } else {
+            SwitchRow(
+                stringResource(R.string.apps_no_location),
+                stringResource(R.string.apps_no_location_desc),
+                checked = app.locationDenied,
+                onChange = onLocationDenied,
+            )
+        }
+        Line()
         InfoRow(
             stringResource(R.string.apps_server),
             when {
                 app.ownServerMissing -> stringResource(R.string.apps_server_missing)
                 app.ownServer != null -> app.ownServer
-                mainName != null -> stringResource(R.string.apps_server_main_named, mainName)
+                main != null -> stringResource(R.string.apps_server_main_named, main.name)
                 else -> stringResource(R.string.apps_server_main)
             },
             onClick = onServer,
-        ) { Chevron() }
+        ) {
+            val server = if (app.ownServer != null) own else main
+            server?.let { Badge(it.protocol) }
+            Chevron()
+        }
         Line()
         InfoRow(
             stringResource(R.string.apps_remove_from_space),
@@ -342,26 +389,33 @@ private fun AppOptionsSheet(
 private fun ServerPickerSheet(
     app: ProtectedApp,
     choices: List<StoredServer>,
-    mainLatency: Long?,
+    main: StoredServer?,
+    testing: Boolean,
+    onTest: () -> Unit,
     mainIsOpenVpn: Boolean,
     onPick: (StoredServer?) -> Unit,
     onDismiss: () -> Unit,
 ) {
     TunnelSheet(onDismiss) {
         SheetTitle(stringResource(R.string.apps_server_title, app.label), stringResource(R.string.apps_server_desc, app.label))
+        Row(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 10.dp)) {
+            LineButton(stringResource(R.string.servers_test), icon = TunnelIcons.Pulse, enabled = !testing, onClick = onTest)
+        }
         if (mainIsOpenVpn) Warning(stringResource(R.string.apps_server_openvpn))
         if (Build.VERSION.SDK_INT < 29) Warning(stringResource(R.string.apps_server_old_android))
         ServerChoice(
-            label = stringResource(R.string.apps_server_main),
-            latency = mainLatency,
+            label = main?.let { stringResource(R.string.apps_server_main_named, it.name) } ?: stringResource(R.string.apps_server_main),
+            server = main,
+            testing = testing,
             selected = app.ownServer == null && !app.ownServerMissing,
             onClick = { onPick(null) },
         )
         choices.forEach { server ->
             ServerChoice(
                 label = server.name,
-                latency = server.latencyMs,
-                selected = server.name == app.ownServer && !app.ownServerMissing,
+                server = server,
+                testing = testing,
+                selected = server.id == app.ownServerId,
                 onClick = { onPick(server) },
             )
         }
@@ -382,14 +436,21 @@ private fun Warning(text: String) = NoticeCard(
 )
 
 @Composable
-private fun ServerChoice(label: String, latency: Long?, selected: Boolean, onClick: () -> Unit) {
+private fun ServerChoice(label: String, server: StoredServer?, testing: Boolean, selected: Boolean, onClick: () -> Unit) {
     InfoRow(
         label,
-        null,
+        // Tells servers of the same name apart.
+        server?.let { ltr("${it.protocol} · ${it.address}") },
         maxTitleLines = 1,
         background = if (selected) tl.soft else tl.surface,
         titleColor = if (selected) tl.onSoft else tl.ink,
         modifier = Modifier.selectable(selected, role = Role.RadioButton, onClick = onClick),
         leading = { PickDot(selected) },
-    ) { Latency(latency) }
+    ) {
+        if (testing && server != null && server.latencyMs == null) {
+            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+        } else {
+            Latency(server?.latencyMs)
+        }
+    }
 }

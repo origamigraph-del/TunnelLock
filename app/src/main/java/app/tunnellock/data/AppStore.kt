@@ -31,6 +31,18 @@ data class StoredServer(
     val privateKey: String? = null,
 )
 
+/** What the apps in the secure space may know about where the phone is (the secure-space copy's mockLocation). */
+object SpaceLocation {
+    /** Whatever the phone says, real or faked. */
+    const val PHONE = ""
+
+    /** The location permission is denied. */
+    const val NONE = "blocked"
+
+    /** The apps keep their permission, but no location ever comes, as without reception. */
+    const val GPS_OFF = "gps-off"
+}
+
 data class Subscription(
     val id: String,
     val name: String,
@@ -250,9 +262,8 @@ class AppStore(context: Context) {
     }
 
     /**
-     * A fake GPS location for the whole secure space (off by default). "lat,lon" when on,
-     * empty when off. Android allows one mock-location app for the device, so this is one
-     * location for every protected app, not a separate one per app.
+     * In the personal copy: the device-wide fake location, "lat,lon" when on and empty when off
+     * (the default). In the secure-space copy: one of [SpaceLocation].
      */
     private val _mockLocation = MutableStateFlow(prefs.getString(KEY_MOCK_LOCATION, "").orEmpty())
     val mockLocation: StateFlow<String> = _mockLocation
@@ -268,6 +279,41 @@ class AppStore(context: Context) {
 
     /** The last coordinate the fake location was set to, kept across turning it off. */
     val lastMockLocation: String get() = prefs.getString(KEY_LAST_MOCK_LOCATION, "").orEmpty()
+
+    /**
+     * The fake location wanders a few metres like a real receiver's instead of being the same
+     * point to the last digit. Off by default.
+     */
+    private val _naturalLocation = MutableStateFlow(prefs.getBoolean(KEY_NATURAL_LOCATION, false))
+    val naturalLocation: StateFlow<Boolean> = _naturalLocation
+
+    fun setNaturalLocation(enabled: Boolean) {
+        _naturalLocation.value = enabled
+        prefs.edit().putBoolean(KEY_NATURAL_LOCATION, enabled).apply()
+    }
+
+    /** Apps that differ from the secure space's setting (package -> whether they get no location). */
+    private val _appNoLocation = MutableStateFlow(readAppNoLocation())
+    val appNoLocation: StateFlow<Map<String, Boolean>> = _appNoLocation
+
+    /** Whether [pkg] is denied the location: its own choice, else the one for the whole secure space. */
+    fun locationDenied(pkg: String): Boolean = _appNoLocation.value[pkg] ?: (_mockLocation.value == SpaceLocation.NONE)
+
+    @Synchronized
+    fun setLocationDenied(pkg: String, denied: Boolean) {
+        val same = denied == (_mockLocation.value == SpaceLocation.NONE)
+        saveAppNoLocation(if (same) _appNoLocation.value - pkg else _appNoLocation.value + (pkg to denied))
+    }
+
+    private fun saveAppNoLocation(value: Map<String, Boolean>) {
+        _appNoLocation.value = value
+        prefs.edit().putString(KEY_APP_NO_LOCATION, JSONObject(value as Map<*, *>).toString()).apply()
+    }
+
+    private fun readAppNoLocation(): Map<String, Boolean> = runCatching {
+        val o = JSONObject(prefs.getString(KEY_APP_NO_LOCATION, "{}").orEmpty())
+        o.keys().asSequence().associateWith { o.getBoolean(it) }
+    }.getOrDefault(emptyMap())
 
     /** Named points saved for the fake-location picker. */
     private val _savedLocations = MutableStateFlow(loadSavedLocations())
@@ -337,11 +383,13 @@ class AppStore(context: Context) {
         saveAppServers(updated)
     }
 
-    /** Forgets apps that are no longer in the secure space. */
+    /** Forgets the choices for apps that are no longer in the secure space. */
     @Synchronized
-    fun pruneAppServers(installed: Collection<String>) {
+    fun pruneApps(installed: Collection<String>) {
         val kept = _appServers.value.filterKeys { it in installed }
         if (kept.size != _appServers.value.size) saveAppServers(kept)
+        val location = _appNoLocation.value.filterKeys { it in installed }
+        if (location.size != _appNoLocation.value.size) saveAppNoLocation(location)
     }
 
     /**
@@ -473,6 +521,8 @@ class AppStore(context: Context) {
         const val KEY_MOCK_LOCATION = "mockLocation"
         const val KEY_LAST_MOCK_LOCATION = "lastMockLocation"
         const val KEY_SAVED_LOCATIONS = "savedLocations"
+        const val KEY_NATURAL_LOCATION = "naturalLocation"
+        const val KEY_APP_NO_LOCATION = "appNoLocation"
         const val KEY_SSH_HOST_KEYS_PREFIX = "sshHostKey:"
     }
 }

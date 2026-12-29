@@ -30,4 +30,11 @@
     <string name="battery_on">Battery limit removed ✓</string>
     <string name="precise">Precise mode: a ping every second</string>
     <string name="precise_hint">Logs every break of 2.5 seconds or more with its start and end. Sends only one small packet a second; use it with a 30 or 60 s test interval.</string>
+    <string name="location_title">Location the apps see</string>
+    <string name="location_no_permission">No location permission</string>
+    <string name="location_none">No location has arrived</string>
+    <string name="location_mock">Marked as “mock”: an app that looks can tell it is fake.</string>
+    <string name="location_not_mock">Not marked as “mock”.</string>
+    <string name="location_switch_on">To the apps, the phone\'s location is on.</string>
+    <string name="location_switch_off">To the apps, the phone\'s location is off.</string>
 </resources>

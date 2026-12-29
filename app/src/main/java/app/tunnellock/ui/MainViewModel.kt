@@ -15,6 +15,7 @@ import app.tunnellock.TunnelLockApp
 import app.tunnellock.core.amnezia.AmneziaKeyException
 import app.tunnellock.core.amnezia.AmneziaQr
 import app.tunnellock.core.amnezia.WireGuardConfig
+import app.tunnellock.core.geo.LocationMatch
 import app.tunnellock.core.model.Protocol
 import app.tunnellock.core.model.ServerProfile
 import app.tunnellock.core.openvpn.OpenVpnConfig
@@ -25,6 +26,7 @@ import app.tunnellock.core.parser.SshLink
 import app.tunnellock.core.xray.CoreOptions
 import app.tunnellock.core.xray.XrayConfigBuilder
 import app.tunnellock.data.AppLog
+import app.tunnellock.data.SpaceLocation
 import app.tunnellock.data.StoredServer
 import app.tunnellock.data.Subscription
 import app.tunnellock.data.SubscriptionUpdater
@@ -32,6 +34,7 @@ import app.tunnellock.data.UpdateChecker
 import app.tunnellock.strict.AppGate
 import app.tunnellock.strict.Policy
 import app.tunnellock.vpn.AwgTunnel
+import app.tunnellock.vpn.LocationCheck
 import app.tunnellock.vpn.TunnelState
 import app.tunnellock.vpn.TunnelVpnService
 import app.tunnellock.vpn.XrayCore
@@ -307,12 +310,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun delete(server: StoredServer) = store.removeServer(server.id)
 
-    fun testAll() {
-        if (_testing.value) return
+    fun testAll() = test(store.servers.value)
+
+    fun test(servers: List<StoredServer>) {
+        if (servers.isEmpty() || _testing.value) return
         _testing.value = true
         viewModelScope.launch(Dispatchers.IO) {
             val gate = Semaphore(3)
-            store.servers.value.map { server ->
+            servers.map { server ->
                 async {
                     gate.withPermit {
                         val profile = store.profileOf(server)
@@ -402,11 +407,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val pm = app.packageManager
                 val installed = Policy.protectedApps(app)
                 Policy.pruneNeverPause(app, installed.map { it.packageName })
-                store.pruneAppServers(installed.map { it.packageName })
+                store.pruneApps(installed.map { it.packageName })
                 val neverPause = Policy.neverPausePackages(app)
                 val ownServers = store.appServers.value
                 installed.map { info ->
                     val own = ownServers[info.packageName]
+                    val server = own?.let { store.serverFor(it) }
                     ProtectedApp(
                         packageName = info.packageName,
                         label = info.loadLabel(pm).toString(),
@@ -414,8 +420,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         system = Policy.isAddedSystemApp(app, info.packageName),
                         paused = Policy.isSuspended(app, info.packageName),
                         neverPause = info.packageName in neverPause,
-                        ownServer = own?.let { store.serverFor(it)?.name ?: it.name },
-                        ownServerMissing = own != null && store.serverFor(own) == null,
+                        ownServer = own?.let { server?.name ?: it.name },
+                        ownServerId = server?.id,
+                        ownServerMissing = own != null && server == null,
+                        locationDenied = store.locationDenied(info.packageName),
                     )
                 }.sortedBy { it.label.lowercase() }
             }
@@ -428,6 +436,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             AppLog.i("Apps", "never-pause ${if (value) "on" else "off"} for one app")
             refreshProtectedApps()
         }
+    }
+
+    fun setLocationDenied(item: ProtectedApp, denied: Boolean) {
+        store.setLocationDenied(item.packageName, denied)
+        AppLog.i("Location", "location ${if (denied) "denied to" else "allowed for"} one app")
+        refreshProtectedApps()
     }
 
     /** Servers an app can have as its own: plain V2Ray servers (OpenVPN and whole JSON configs cannot). */
@@ -475,9 +489,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setBatterySaving(enabled: Boolean) = store.setBatterySaving(enabled)
 
-    fun setMockLocation(value: String) {
-        store.setMockLocation(value)
-        AppLog.i("Location", if (value.isBlank()) "fake location off" else "fake location set")
+    /** [mode] is one of [app.tunnellock.data.SpaceLocation]. */
+    fun setSpaceLocation(mode: String) {
+        store.setMockLocation(mode)
+        AppLog.i("Location", "location in the secure space: ${mode.ifEmpty { "the phone's" }}")
+    }
+
+    /** Null until asked for. */
+    private val _locationMatch = MutableStateFlow<LocationMatch?>(null)
+    val locationMatch: StateFlow<LocationMatch?> = _locationMatch
+    private val _checkingLocation = MutableStateFlow(false)
+    val checkingLocation: StateFlow<Boolean> = _checkingLocation
+
+    fun checkLocation() {
+        if (_checkingLocation.value) return
+        _checkingLocation.value = true
+        viewModelScope.launch {
+            _locationMatch.value = LocationCheck.run(app, appsGetLocation = store.mockLocation.value == SpaceLocation.PHONE)
+            _checkingLocation.value = false
+        }
+    }
+
+    /** An old answer would be about another setting or server. */
+    fun forgetLocationCheck() {
+        _locationMatch.value = null
     }
 
     fun setAutoUpdateSubscriptions(enabled: Boolean) {
@@ -541,6 +576,10 @@ data class ProtectedApp(
     val neverPause: Boolean,
     /** The name of the app's own server; null = the main server. */
     val ownServer: String? = null,
+    /** Names can repeat (subscriptions often do that): this tells the servers apart. */
+    val ownServerId: String? = null,
     /** Its own server was deleted: it has no internet until another one is chosen. */
     val ownServerMissing: Boolean = false,
+    /** Android denies it the location permission. */
+    val locationDenied: Boolean = false,
 )

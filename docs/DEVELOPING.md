@@ -90,7 +90,7 @@ Version is derived from CI: `versionCode = GITHUB_RUN_NUMBER`,
    - publishes `TunnelLock.apk` and `TunnelProbe.apk` to a release tagged
      `build-<run>-<attempt>`, reachable at the stable
      `releases/latest/download/TunnelLock.apk` URL;
-   - runs `announce-update.sh` to post the notes on issue #2, where the apps read
+   - runs `announce-update.sh` to post the notes on issue #3, where the apps read
      new versions and their urgency.
 
 ## The `LOG_TOKEN` secret

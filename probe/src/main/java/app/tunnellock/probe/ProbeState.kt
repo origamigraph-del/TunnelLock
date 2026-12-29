@@ -26,6 +26,17 @@ data class Counters(val online: Int = 0, val blocked: Int = 0, val leaks: Int = 
 
 data class LastRound(val verdict: Verdict, val summary: String, val time: Long)
 
+/** What an app in this profile learns about where the phone is. */
+data class LocationSeen(
+    val permission: Boolean,
+    /** Whether Android says the location switch is on. */
+    val switchOn: Boolean,
+    /** The newest fix of any provider; null when none came. */
+    val point: String? = null,
+    /** Android's own mark on a fake location, which any app can read. */
+    val mock: Boolean = false,
+)
+
 /** Results, counters, settings and the log of the probe. Shared by the service and the screen. */
 object ProbeState {
     private const val MAX_LINES = 3000
@@ -42,6 +53,13 @@ object ProbeState {
 
     private val _last = MutableStateFlow<LastRound?>(null)
     val last: StateFlow<LastRound?> = _last
+
+    private val _location = MutableStateFlow<LocationSeen?>(null)
+    val location: StateFlow<LocationSeen?> = _location
+
+    fun setLocation(value: LocationSeen) {
+        _location.value = value
+    }
 
     private val _counters = MutableStateFlow(Counters())
     val counters: StateFlow<Counters> = _counters

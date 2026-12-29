@@ -90,6 +90,7 @@ private fun ProbeScreen() {
     val context = LocalContext.current
     val running by ProbeState.running.collectAsStateWithLifecycle()
     val last by ProbeState.last.collectAsStateWithLifecycle()
+    val location by ProbeState.location.collectAsStateWithLifecycle()
     val counters by ProbeState.counters.collectAsStateWithLifecycle()
     val lines by ProbeState.lines.collectAsStateWithLifecycle()
     var interval by remember { mutableIntStateOf(ProbeState.intervalSeconds(context)) }
@@ -139,6 +140,7 @@ private fun ProbeScreen() {
                 }
             }
             item { StatusCard(last, running) }
+            item { LocationCard(location) }
             // Long tests on phones that put apps to sleep (Samsung especially).
             item {
                 if (unrestricted) {
@@ -279,6 +281,37 @@ private fun ProbeScreen() {
                     )
                 }
             }
+        }
+    }
+}
+
+/** What any app here can read about the place, and whether it can tell that it is fake. */
+@Composable
+private fun LocationCard(seen: LocationSeen?) {
+    if (seen == null) return
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(stringResource(R.string.location_title), style = MaterialTheme.typography.labelLarge)
+            Text(
+                when {
+                    !seen.permission -> stringResource(R.string.location_no_permission)
+                    seen.point != null -> "\u2066${seen.point}\u2069"
+                    else -> stringResource(R.string.location_none)
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            if (seen.point != null) {
+                Text(
+                    stringResource(if (seen.mock) R.string.location_mock else R.string.location_not_mock),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (seen.mock) Amber else Color.Unspecified,
+                )
+            }
+            Text(
+                stringResource(if (seen.switchOn) R.string.location_switch_on else R.string.location_switch_off),
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

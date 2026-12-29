@@ -8,11 +8,16 @@ on:
   push:
     branches: ["e2e"]
   workflow_dispatch:
+    inputs:
+      api:
+        description: Android API level of the emulator
+        default: "30"
 
 permissions:
   contents: read
 
 env:
+  API: ${{ inputs.api || '30' }}
   XRAY_LIB_VERSION: v26.12.22
   XRAY_LIB_SHA256: 6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0
   NDK_VERSION: 27.2.12479018

@@ -175,13 +175,13 @@ reboot.
 
 - `UpdateChecker` polls every 12 h (`CHECK_EVERY_MS`); the secure-space copy on a
   timer, the personal copy on each open. It reads the **update feed** — comments by
-  `github-actions[bot]` on issue #2 (`UPDATE_ISSUE`) — and parses them with
+  `github-actions[bot]` on issue #3 (`UPDATE_ISSUE`) — and parses them with
   `core/.../update/UpdateFeed`. Priorities: `optional`, `recommended`, `important`,
   `critical`; the highest among missed versions wins, and servers using a
   protocol/option this build doesn't understand bump the effective priority to at
   least `important`.
 - Releases are announced by `.github/scripts/announce-update.sh`, which posts
-  `release/notes.json` (`id`, `priority`, `fa`, `en`) to issue #2. A note is skipped
+  `release/notes.json` (`id`, `priority`, `fa`, `en`) to issue #3. A note is skipped
   if its `id` was already announced.
 - `LogSender` (and TunnelProbe automatically) post logs as comments on issue #1 via
   `core/.../report/LogUploader`, using `BuildConfig.LOG_TOKEN` — a token baked in

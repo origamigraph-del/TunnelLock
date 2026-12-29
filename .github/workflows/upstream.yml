@@ -12,7 +12,7 @@ permissions:
   issues: write
 
 env:
-  UPDATE_ISSUE: 2
+  UPDATE_ISSUE: 3
 
 jobs:
   check:

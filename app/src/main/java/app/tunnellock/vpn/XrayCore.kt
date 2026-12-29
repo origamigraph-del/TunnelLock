@@ -3,23 +3,33 @@ package app.tunnellock.vpn
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.InetAddresses
+import android.net.LocalSocket
+import android.net.LocalSocketAddress
 import android.os.Build
 import android.os.SystemClock
 import android.system.OsConstants
 import android.util.Log
+import app.tunnellock.core.geo.LocationMatch
+import app.tunnellock.core.xray.XrayConfigBuilder
 import app.tunnellock.data.AppLog
 import go.Seq
 import libv2ray.CoreCallbackHandler
 import libv2ray.CoreController
 import libv2ray.Libv2ray
 import libv2ray.ProcessFinder
+import java.io.File
 import java.net.InetSocketAddress
 
 /** Thin wrapper around the Xray core (AndroidLibXrayLite / gomobile). */
 object XrayCore {
     private const val TAG = "XrayCore"
+    private const val EXIT_HOST = "cp.cloudflare.com"
+    private const val EXIT_TIMEOUT_MS = 12_000
 
     private var controller: CoreController? = null
+
+    /** The config [controller] was last started with. */
+    private var running: String? = null
 
     @Synchronized
     private fun controller(context: Context): CoreController {
@@ -39,6 +49,7 @@ object XrayCore {
         val c = controller(context)
         if (c.isRunning) c.stopLoop()
         c.startLoop(config, tunFd)
+        running = config
     }
 
     @Synchronized
@@ -58,6 +69,33 @@ object XrayCore {
     fun testServer(context: Context, config: String, url: String): Long {
         controller(context)
         return runCatching { Libv2ray.measureOutboundDelay(config, url) }.getOrDefault(-1L)
+    }
+
+    /**
+     * The country the tunnel's traffic comes out in, or null when it cannot be told (not connected,
+     * no answer, or a tunnel without Xray). A second core with the same way out sends the one
+     * request, so the tunnel in use is left alone. Blocking.
+     */
+    fun exitCountry(context: Context): String? {
+        val config = synchronized(this) { running.takeIf { controller?.isRunning == true } } ?: return null
+        val file = File(context.cacheDir, "own-${SystemClock.elapsedRealtimeNanos()}.sock")
+        val core = Libv2ray.newCoreController(Quiet)
+        return try {
+            core.startLoop(XrayConfigBuilder.forOwnRequest(config, file.path), 0)
+            LocalSocket().use { socket ->
+                socket.connect(LocalSocketAddress(file.path, LocalSocketAddress.Namespace.FILESYSTEM))
+                socket.soTimeout = EXIT_TIMEOUT_MS
+                socket.outputStream.write("GET http://$EXIT_HOST/cdn-cgi/trace HTTP/1.1\r\nHost: $EXIT_HOST\r\nConnection: close\r\n\r\n".toByteArray())
+                LocationMatch.countryFromTrace(socket.inputStream.bufferedReader().readText())
+            }
+        } catch (e: Exception) {
+            AppLog.w(TAG, "the server's country is not known: ${e.message}")
+            null
+        } finally {
+            runCatching { core.stopLoop() }
+            file.delete()
+            File(file.path + ".lock").delete()
+        }
     }
 
     fun version(context: Context): String =
@@ -98,6 +136,13 @@ object XrayCore {
             }
             return uid.toLong()
         }
+    }
+
+    /** For a core that lives for one request. */
+    private object Quiet : CoreCallbackHandler {
+        override fun startup(): Long = 0
+        override fun shutdown(): Long = 0
+        override fun onEmitStatus(code: Long, message: String?): Long = 0
     }
 
     private object Callback : CoreCallbackHandler {

@@ -70,13 +70,7 @@ fun SettingsScreen(vm: MainViewModel) {
     var notifyUpdates by remember { mutableStateOf(UpdateChecker.notificationsOn(context)) }
     val mockLocation by vm.store.mockLocation.collectAsStateWithLifecycle()
     var showLocation by remember { mutableStateOf(false) }
-    if (showLocation) {
-        LocationDialog(
-            current = mockLocation,
-            onSave = { vm.setMockLocation(it) },
-            onDismiss = { showLocation = false },
-        )
-    }
+    if (showLocation) LocationSheet(vm, onDismiss = { showLocation = false })
     var showLogs by remember { mutableStateOf(false) }
     if (showLogs) LogsDialog(onDismiss = { showLogs = false })
     var showHow by remember { mutableStateOf(false) }
@@ -126,9 +120,7 @@ fun SettingsScreen(vm: MainViewModel) {
                 Line()
                 InfoRow(
                     stringResource(R.string.settings_mock_location),
-                    stringResource(
-                        if (mockLocation == TunnelVpnService.MOCK_BLOCKED) R.string.settings_mock_location_none else R.string.settings_mock_location_real,
-                    ),
+                    stringResource(spaceLocationName(mockLocation)),
                     onClick = { showLocation = true },
                 ) { Chevron() }
                 Line()
@@ -272,53 +264,6 @@ private fun HowDialog(onDismiss: () -> Unit) {
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_close)) } },
     )
-}
-
-@Composable
-private fun LocationDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
-    // Two modes in the secure space: real location, or none. Faking a location needs the
-    // mock-location app, which can only be the personal copy, so that lives in the outer app.
-    var blocked by remember { mutableStateOf(current == TunnelVpnService.MOCK_BLOCKED) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.settings_mock_location)) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    stringResource(R.string.mock_secure_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                ModeRow(selected = !blocked, R.string.mock_mode_real) { blocked = false }
-                ModeRow(selected = blocked, R.string.mock_mode_blocked) { blocked = true }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onSave(if (blocked) TunnelVpnService.MOCK_BLOCKED else "")
-                    onDismiss()
-                },
-            ) { Text(stringResource(R.string.dialog_save)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_cancel)) } },
-    )
-}
-
-@Composable
-private fun ModeRow(selected: Boolean, label: Int, onPick: () -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .selectable(selected, role = Role.RadioButton, onClick = onPick)
-            .heightIn(min = 52.dp)
-            .padding(vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        PickDot(selected)
-        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = tl.ink)
-    }
 }
 
 private fun setLanguage(context: Context, tag: String) {

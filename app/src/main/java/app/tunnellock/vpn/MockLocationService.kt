@@ -21,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
@@ -55,13 +56,13 @@ class MockLocationService : Service() {
         startForeground()
         val store = (application as TunnelLockApp).store
         scope.launch {
-            store.mockLocation.collect { value ->
+            combine(store.mockLocation, store.naturalLocation, ::Pair).collect { (value, natural) ->
                 val coordinates = CoordinateParser.parse(value)
                 if (coordinates == null) {
                     mock.stop()
                     stopSelf()
                 } else {
-                    mock.apply(coordinates)
+                    mock.apply(coordinates, natural)
                 }
             }
         }

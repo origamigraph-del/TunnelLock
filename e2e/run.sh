@@ -89,7 +89,8 @@ kill_app() {
 
 # Writes the server list and the selection, then (re)starts TunnelLock; it connects on its own.
 start_with() { # <xray|ovpn> [password] [package that gets server B as its own]
-    MOCK_LOCATION="${MOCK_LOCATION:-}" python3 "$ROOT/e2e/prefs.py" "$OUT/xray.link" "$OUT/client.ovpn" "$1" "${2:-$OVPN_PASSWORD}" "$OUT/xray-b.link" ${3:+"$3"} >"$OUT/tunnellock.xml"
+    MOCK_LOCATION="${MOCK_LOCATION:-}" APP_NO_LOCATION="${APP_NO_LOCATION:-}" SYSTEM_APPS="${SYSTEM_APPS:-}" \
+        python3 "$ROOT/e2e/prefs.py" "$OUT/xray.link" "$OUT/client.ovpn" "$1" "${2:-$OVPN_PASSWORD}" "$OUT/xray-b.link" ${3:+"$3"} >"$OUT/tunnellock.xml"
     adb push "$OUT/tunnellock.xml" /data/local/tmp/tunnellock.xml >/dev/null
     local uid ctx
     uid=$(sh_ stat -c %u "$DATA")
@@ -543,13 +544,16 @@ done
 PDATA=/data/user/0/$APP
 P0LOG=$PDATA/files/app.log
 sh_ am force-stop $APP >/dev/null 2>&1
-printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"mockLocation\">35.6892, 51.389</string></map>" >"$OUT/mock.xml"
-adb push "$OUT/mock.xml" /data/local/tmp/mock.xml >/dev/null
-puid=$(sh_ stat -c %u "$PDATA"); pctx=$(sh_ ls -Zd "$PDATA" | awk '{print $1}')
-sh_ "mkdir -p $PDATA/shared_prefs && cp /data/local/tmp/mock.xml $PDATA/shared_prefs/tunnellock.xml \
-    && chown $puid:$puid $PDATA/shared_prefs $PDATA/shared_prefs/tunnellock.xml \
-    && chmod 771 $PDATA/shared_prefs && chmod 660 $PDATA/shared_prefs/tunnellock.xml \
-    && chcon $pctx $PDATA/shared_prefs $PDATA/shared_prefs/tunnellock.xml"
+personal_prefs() { # <more settings, as XML>
+    printf '%s' "<?xml version='1.0' encoding='utf-8' standalone='yes' ?><map><string name=\"mockLocation\">35.6892, 51.389</string>$1</map>" >"$OUT/mock.xml"
+    adb push "$OUT/mock.xml" /data/local/tmp/mock.xml >/dev/null
+    puid=$(sh_ stat -c %u "$PDATA"); pctx=$(sh_ ls -Zd "$PDATA" | awk '{print $1}')
+    sh_ "mkdir -p $PDATA/shared_prefs && cp /data/local/tmp/mock.xml $PDATA/shared_prefs/tunnellock.xml \
+        && chown $puid:$puid $PDATA/shared_prefs $PDATA/shared_prefs/tunnellock.xml \
+        && chmod 771 $PDATA/shared_prefs && chmod 660 $PDATA/shared_prefs/tunnellock.xml \
+        && chcon $pctx $PDATA/shared_prefs $PDATA/shared_prefs/tunnellock.xml"
+}
+personal_prefs ""
 sh_ am start-foreground-service --user 0 -n $APP/.vpn.MockLocationService >/dev/null 2>&1
 
 # Wait for the personal app to accept the mock (its log is in user 0).
@@ -596,8 +600,17 @@ esac
 
 # Informational only: whether the work-profile user reads it here. The emulator does not
 # deliver provider fixes across users; a real device does, so this is a notice, not a gate.
-m=$(mark); sleep 75
-loc=$(probelog | tail -n +"$((m + 1))" | grep -- "-- location:" | tail -1)
+# The probe is on the screen: Android gives no location to an app that is not in use.
+probe_location() { # what the probe reads now, from its lines after this moment
+    local from
+    sh_ am start --user "$U" -n $PROBE/.MainActivity >/dev/null 2>&1
+    from=$(mark)
+    sleep 75
+    probelog | tail -n +"$((from + 1))" | grep -- "-- location:" | tail -1
+}
+loc=$(probe_location)
+fake_seen=""
+echo "$loc" | grep -q "35.689" && fake_seen=yes
 if echo "$loc" | grep -q "35.689"; then
     pass "Fake reaches the secure space" "${loc#*-- }"
 else
@@ -610,6 +623,128 @@ if echo "$loc" | grep -qE "48\.13|37\.4"; then
 else
     pass "No real-location leak" "the real position did not leak to the secure space"
 fi
+
+# ---- 9b. Natural movement: the fake wanders a few metres instead of standing still ------
+fake_points() { sh_ dumpsys location 2>/dev/null | grep -oE 'gps 35\.68[0-9]+,51\.3[0-9]+' | awk '{print $2}' | sort -u; }
+still=$( (fake_points; sleep 6; fake_points) | sort -u)
+if [ "$(echo "$still" | grep -c .)" -eq 1 ]; then
+    pass "Fake stands still by default" "$still"
+else
+    fail "Fake stands still by default" "points: $(echo "$still" | tr '\n' ' ')"
+fi
+sh_ am force-stop $APP >/dev/null 2>&1
+personal_prefs '<boolean name="naturalLocation" value="true" />'
+sh_ am start-foreground-service --user 0 -n $APP/.vpn.MockLocationService >/dev/null 2>&1
+sleep 8
+points=$( (fake_points; sleep 5; fake_points; sleep 5; fake_points) | sort -u)
+count=$(echo "$points" | grep -c . || true)
+near=$(echo "$points" | awk -F, 'NF == 2 {dy = ($1 - 35.6892) * 111200; dx = ($2 - 51.389) * 90300; if (dx * dx + dy * dy < 36) n++} END {print n + 0}')
+if [ "$count" -ge 2 ] && [ "$near" -eq "$count" ]; then
+    pass "Natural movement" "$count different points, all within 6 m: $(echo "$points" | head -3 | tr '\n' ' ')"
+else
+    fail "Natural movement" "$near of $count points are near: $(echo "$points" | tr '\n' ' ')"
+fi
+
+# ---- 9c. The check in Settings: place, the server's country and the time zone -----------
+# Taps the first thing on the screen whose text is <text>, scrolling down for it if needed.
+tap() { # <text>
+    local at
+    for _ in $(seq 1 8); do
+        sh_ uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+        at=$(adb exec-out cat /sdcard/ui.xml 2>/dev/null | python3 "$ROOT/e2e/find-text.py" "$1")
+        if [ -n "$at" ]; then sh_ input tap $at; sleep 2; return 0; fi
+        sh_ input swipe 540 1500 540 800 300
+        sleep 1
+    done
+    return 1
+}
+from=$(applines)
+start_with xray
+wait_phase CONNECTED "$from" 120 || true
+sleep 3
+check=""
+if tap "Settings" && tap "Location in the secure space" && tap "Check"; then
+    for _ in $(seq 1 15); do
+        check=$(applog | tail -n +"$((from + 1))" | grep "Location: check:" | tail -1)
+        [ -n "$check" ] && break
+        sleep 2
+    done
+fi
+if echo "$check" | grep -qE "server [A-Z]{2},"; then
+    pass "Server's country" "${check#*check: }"
+else
+    sh_ uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+    fail "Server's country" "${check:-no check} | $(applog | tail -n +"$((from + 1))" | grep "country is not known" | tail -1) | on screen: $(adb exec-out cat /sdcard/ui.xml | grep -oE 'text="[^"]+"' | head -20 | tr '\n' ' ')"
+fi
+if [ -n "$fake_seen" ]; then
+    if echo "$check" | grep -q "place IR"; then pass "Place in the check" "the fake is in Iran"; else fail "Place in the check" "${check:-no check}"; fi
+fi
+sockets=$(sh_ ls "$DATA/cache" | grep -c '\.sock' || true)
+if [ "$sockets" -eq 0 ]; then pass "Check cleans up" "no socket file is left"; else fail "Check cleans up" "$sockets left"; fi
+sh_ input keyevent KEYCODE_BACK >/dev/null 2>&1
+
+# ---- 9d. "GPS gives no answer": nothing arrives in the secure space, the phone is not affected ---
+restricted() { sh_ dumpsys user | awk -v u="UserInfo{$U:" 'index($0, "UserInfo{") {mine = index($0, u)} mine' | grep -c no_share_location || true; }
+from=$(applines)
+MOCK_LOCATION=gps-off start_with xray
+wait_phase CONNECTED "$from" 120 || true
+sleep 3
+loc=$(probe_location)
+if [ "$(restricted)" -gt 0 ]; then pass "GPS off is set" "$loc"; else fail "GPS off is set" "no restriction on user $U"; fi
+if echo "$loc" | grep -q "35.689"; then
+    fail "GPS off" "a location still arrives: $loc"
+elif [ -n "$fake_seen" ]; then
+    pass "GPS off" "the probe read the fake before and reads nothing now: ${loc#*-- }"
+else
+    echo "::notice title=GPS off::nothing arrives, but nothing did before either: ${loc:-none}"
+fi
+if echo "$loc" | grep -q "no permission"; then fail "GPS off keeps the permission" "$loc"; else pass "GPS off keeps the permission" "the apps are not told that they are refused"; fi
+phone=$(sh_ settings get secure --user 0 location_mode)
+if [ "$phone" = "3" ] && [ -n "$(mocked)" ]; then
+    pass "GPS off is only for the space" "the phone's own location stays on"
+else
+    fail "GPS off is only for the space" "location_mode $phone, mocked: $(mocked)"
+fi
+
+# ---- 9e. One app without a location, and the choice taken back -----------------------------
+MAPS=com.google.android.apps.maps
+sh_ pm install-existing --user "$U" $MAPS >/dev/null 2>&1
+# The location permission of Maps in the secure space, and who decided it.
+maps_permission() {
+    sh_ dumpsys package $MAPS | awk -v u="User $U:" '/^ *User [0-9]+:/ {mine = index($0, u)} mine' | grep -m1 "ACCESS_FINE_LOCATION: granted"
+}
+from=$(applines)
+SYSTEM_APPS="$MAPS" start_with xray
+wait_phase CONNECTED "$from" 120 || true
+sleep 3
+if [ "$(restricted)" -eq 0 ]; then pass "GPS off taken back" "no restriction is left"; else fail "GPS off taken back" "still restricted"; fi
+if [ -n "$fake_seen" ]; then
+    loc=$(probe_location)
+    if echo "$loc" | grep -q "35.689"; then pass "Location comes back" "${loc#*-- }"; else fail "Location comes back" "${loc:-none}"; fi
+fi
+sh_ pm grant --user "$U" $MAPS android.permission.ACCESS_FINE_LOCATION >/dev/null 2>&1
+before=$(maps_permission)
+from=$(applines)
+SYSTEM_APPS="$MAPS" APP_NO_LOCATION='{"com.google.android.apps.maps":true}' start_with xray
+wait_phase CONNECTED "$from" 120 || true
+sleep 3
+denied=$(maps_permission)
+from=$(applines)
+SYSTEM_APPS="$MAPS" start_with xray
+wait_phase CONNECTED "$from" 120 || true
+sleep 3
+after=$(maps_permission)
+if echo "$before" | grep -q "granted=true" && echo "$denied" | grep -q "granted=false.*POLICY_FIXED"; then
+    pass "One app without location" "$(echo "$denied" | cut -d: -f2-)"
+else
+    fail "One app without location" "before: ${before:-?} | denied: ${denied:-?}"
+fi
+if [ -n "$after" ] && ! echo "$after" | grep -q POLICY_FIXED; then
+    pass "One app's choice taken back" "the user decides again"
+else
+    fail "One app's choice taken back" "${after:-?}"
+fi
+on=$(mocked)
 
 # Turned off: the service stops and removes the test providers. An empty list only counts because
 # the providers were seen mocked above.
