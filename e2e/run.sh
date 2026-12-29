@@ -354,7 +354,9 @@ own_server_checks() {
 
     # Another app has its own server, so the main OpenVPN runs beside Xray, and carries the probe.
     from=$(applines)
-    start_with ovpn "$OVPN_PASSWORD" com.example.other
+    # (An app that is in the secure space: TunnelLock forgets the choices for others.)
+    sh_ pm install-existing --user "$U" com.google.android.apps.maps >/dev/null
+    SYSTEM_APPS=com.google.android.apps.maps start_with ovpn "$OVPN_PASSWORD" com.google.android.apps.maps
     if wait_phase CONNECTED "$from" 150; then
         m=$(mark); sleep 30; check_online "OpenVPN beside Xray" "$m"
         pid=$(awg_pid); m=$(mark)

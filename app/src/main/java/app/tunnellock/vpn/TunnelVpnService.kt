@@ -196,6 +196,7 @@ class TunnelVpnService : VpnService() {
             val before = ownProblem
             val text = problem?.let { getString(R.string.error_own_server, server, it) }
             if (text != null) {
+                AppLog.w(TAG, "an app's own server has a problem")
                 ownProblem = text
                 setStatus { if (it.phase == Phase.CONNECTED) it.copy(error = text) else it }
             } else if (before != null && server == ownProblemServer) {
