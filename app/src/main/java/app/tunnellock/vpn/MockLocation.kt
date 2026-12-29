@@ -1,9 +1,11 @@
 package app.tunnellock.vpn
 
+import android.app.AppOpsManager
 import android.content.Context
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
+import android.os.Process
 import android.os.SystemClock
 import app.tunnellock.core.geo.Coordinates
 import app.tunnellock.data.AppLog
@@ -45,9 +47,22 @@ object MockLocationState {
  */
 class MockLocation(private val context: Context) {
 
-    private companion object {
-        const val TAG = "Location"
-        const val UPDATE_MS = 1_000L
+    companion object {
+        private const val TAG = "Location"
+        private const val UPDATE_MS = 1_000L
+
+        /**
+         * Android keeps a mock provider after the app that added it dies (force stop, crash, update),
+         * and nothing but that app or a reboot removes it: the phone would stay at the fake place
+         * although the setting is off. Called when a process starts with the fake location off.
+         */
+        fun removeLeftovers(context: Context) {
+            val ops = context.getSystemService(AppOpsManager::class.java)
+            @Suppress("DEPRECATION")
+            val mode = ops.checkOpNoThrow(AppOpsManager.OPSTR_MOCK_LOCATION, Process.myUid(), context.packageName)
+            // Only the app picked in Developer Options may touch the mocks.
+            if (mode == AppOpsManager.MODE_ALLOWED) MockLocation(context).stop()
+        }
     }
 
     private val manager = context.getSystemService(LocationManager::class.java)
@@ -90,7 +105,8 @@ class MockLocation(private val context: Context) {
     private fun stopLocked() {
         target = null
         worker = null // the loop sees target == null and exits
-        added.forEach { provider -> runCatching { manager.removeTestProvider(provider) } }
+        // All of them, not only those added by this process: an earlier one may have died with its mocks in place.
+        providers.forEach { provider -> runCatching { manager.removeTestProvider(provider) } }
         added.clear()
         MockLocationState.status.value = MockStatus.OFF
     }
@@ -98,10 +114,15 @@ class MockLocation(private val context: Context) {
     private fun loop() {
         var reported = false
         while (true) {
-            val here = synchronized(lock) { if (worker == Thread.currentThread()) target else null } ?: return
-            val ok = providers.any { push(it, here) }
-            val status = if (ok) MockStatus.ACTIVE else MockStatus.NEEDS_DEVELOPER_OPTION
-            MockLocationState.status.value = status
+            // Under the lock, so that turning it off cannot be followed by one last push that adds the mocks again.
+            val (here, ok) = synchronized(lock) {
+                val here = target
+                if (worker != Thread.currentThread() || here == null) return
+                // Every provider, not just up to the first that works: each one left out gives the real place away.
+                val ok = providers.map { push(it, here) }.any { it }
+                MockLocationState.status.value = if (ok) MockStatus.ACTIVE else MockStatus.NEEDS_DEVELOPER_OPTION
+                here to ok
+            }
             if (!reported) {
                 reported = true
                 if (ok) {

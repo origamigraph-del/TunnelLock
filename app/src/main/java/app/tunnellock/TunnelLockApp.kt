@@ -4,7 +4,10 @@ import android.app.Application
 import app.tunnellock.data.AppLog
 import app.tunnellock.data.AppStore
 import app.tunnellock.data.UpdateChecker
+import app.tunnellock.strict.Policy
+import app.tunnellock.vpn.MockLocation
 import app.tunnellock.vpn.Notifications
+import kotlin.concurrent.thread
 
 class TunnelLockApp : Application() {
     lateinit var store: AppStore
@@ -18,5 +21,9 @@ class TunnelLockApp : Application() {
         store = AppStore(this)
         Notifications.createChannel(this)
         UpdateChecker.load(this)
+        // The personal profile only: it is the one that fakes the location.
+        if (store.mockLocation.value.isBlank() && !Policy.isProfileOwner(this)) {
+            thread(name = "mock-cleanup") { MockLocation.removeLeftovers(this) }
+        }
     }
 }

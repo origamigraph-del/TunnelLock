@@ -69,8 +69,9 @@ class MockLocationService : Service() {
     }
 
     override fun onDestroy() {
-        mock.stop()
+        // First, so that a setting read late cannot turn the mock on again.
         scope.cancel()
+        mock.stop()
         super.onDestroy()
     }
 

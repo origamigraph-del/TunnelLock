@@ -564,6 +564,20 @@ else
     fail "Fake location set" "not set: $(sh_ cat "$P0LOG" 2>/dev/null | grep -i location | tail -3 | cut -c1-140 | tr '\n' ' ')"
 fi
 
+# Providers that are mocked right now, e.g. "gps network ". Not the passive one: it is never
+# mocked, and Android keeps the last fix it passed on until the next real one.
+mocked() { sh_ dumpsys location 2>/dev/null | grep -oE '^ *(gps|network|fused) provider \[mock\]' | awk '{print $1}' | sort -u | tr '\n' ' '; }
+# Waits up to 20 s for the mocks to go; prints those that remain.
+still_mocked() {
+    local left=""
+    for _ in $(seq 1 10); do
+        left=$(mocked)
+        [ -z "$left" ] && break
+        sleep 2
+    done
+    echo "$left"
+}
+
 # The real gate: the mock is installed device-wide. dumpsys shows the gps provider holding the
 # faked point with the [mock] flag -- exactly what a real device then delivers to every user.
 sleep 5
@@ -573,6 +587,12 @@ if [ -n "$dwline" ]; then
 else
     fail "Mock is device-wide" "no mocked 35.689 in dumpsys: $(sh_ dumpsys location 2>/dev/null | grep -iE 'last location' | head -3 | tr '\n' ' ' | cut -c1-140)"
 fi
+# One provider left real is enough for an app to read the real place.
+on=$(mocked)
+case "$on" in
+    *gps*network*) pass "Every provider is mocked" "$on" ;;
+    *) fail "Every provider is mocked" "mocked: ${on:-none} | $(sh_ dumpsys location 2>/dev/null | grep -E ' provider( \[mock\])?:' | tr '\n' ' ' | cut -c1-200)" ;;
+esac
 
 # Informational only: whether the work-profile user reads it here. The emulator does not
 # deliver provider fixes across users; a real device does, so this is a notice, not a gate.
@@ -591,15 +611,36 @@ else
     pass "No real-location leak" "the real position did not leak to the secure space"
 fi
 
-# Turned off: the mock service stops and removes the test providers, so the device-wide mock is gone.
+# Turned off: the service stops and removes the test providers. An empty list only counts because
+# the providers were seen mocked above.
+sh_ am stopservice --user 0 -n $APP/.vpn.MockLocationService >/dev/null 2>&1
+left=$(still_mocked)
+if [ -z "$on" ]; then
+    fail "Fake location off" "nothing was mocked before, so turning it off was not tested"
+elif [ -n "$left" ]; then
+    fail "Fake location off" "still mocked after the service stopped: $left"
+else
+    pass "Fake location off" "the mock providers were removed once the service stopped"
+fi
+
+# Killed while on: Android keeps the mocks of a dead app. With the setting off, the next start
+# of the app must clean them up, or the phone stays at the fake place until a reboot.
+sh_ am start-foreground-service --user 0 -n $APP/.vpn.MockLocationService >/dev/null 2>&1
+for _ in $(seq 1 10); do [ -n "$(mocked)" ] && break; sleep 2; done
 sh_ am force-stop $APP >/dev/null 2>&1
 sh_ "rm -f $PDATA/shared_prefs/tunnellock.xml" >/dev/null 2>&1
-sleep 8
-if sh_ dumpsys location 2>/dev/null | grep -i "35.689" | grep -qi mock; then
-    fail "Fake location off" "the device-wide mock is still present after the service stopped"
+sleep 3
+orphans=$(mocked)
+sh_ am start --user 0 -n $APP/.ui.MainActivity >/dev/null 2>&1
+left=$(still_mocked)
+if [ -z "$orphans" ]; then
+    fail "Fake location off after a kill" "no mock was left by the killed app, so the clean-up was not tested"
+elif [ -n "$left" ]; then
+    fail "Fake location off after a kill" "still mocked after the app started again: $left"
 else
-    pass "Fake location off" "the mock provider was removed once the service stopped"
+    pass "Fake location off after a kill" "the next start removed what the killed app had left: $orphans"
 fi
+sh_ input keyevent KEYCODE_HOME >/dev/null 2>&1
 
 # ---- 10. Open a link in the secure space --------------------------------------------
 

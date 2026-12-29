@@ -162,6 +162,9 @@ reboot.
   the mock device-wide, visible in `dumpsys location`, but does **not** deliver
   location across users, which is why the e2e treats the secure-space read as
   informational and gates instead on "mock is set device-wide".)
+- Android **keeps a test provider after the app that added it dies**, until that app
+  removes it or the phone reboots. So a personal-profile process that starts with the
+  fake location off removes any leftovers (`MockLocation.removeLeftovers`).
 - `MockLocationService` is a personal-profile foreground service that follows
   `AppStore.mockLocation` and is resumed on app open (`MainActivity`) and on boot
   (`BootReceiver`). The **map picker** (`FakeLocationPage.MapPickerDialog`) uses osmdroid
