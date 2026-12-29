@@ -97,7 +97,9 @@ Version is derived from CI: `versionCode = GITHUB_RUN_NUMBER`,
 
 - Optional. A fine-grained GitHub token scoped to **this repo's Issues only**,
   baked into official builds as `BuildConfig.LOG_TOKEN` so the "send logs" feature
-  (TunnelLock Settings › Logs, and TunnelProbe automatically) can post to issue #4.
+  (TunnelLock Settings › Logs, and TunnelProbe) can post to issue #4. The repository
+  is public, so every log sent is too: both apps say so next to the button, and
+  TunnelProbe's automatic sending after a test is off by default.
 - **Community builds have no token** (`LOG_TOKEN` env empty → `BuildConfig.LOG_TOKEN`
   empty → `LogSender.available == false`), so the feature is simply off. The feature
   working is not required for anything else.

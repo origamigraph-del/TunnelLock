@@ -147,6 +147,7 @@
     <string name="logs_close">بستن</string>
     <string name="hub_logs_copied">گزارش کپی شد.</string>
     <string name="logs_send">ارسال برای توسعه‌دهنده</string>
+    <string name="logs_public">با ارسال، این گزارش در صفحهٔ عمومی پروژه در GitHub ثبت می‌شود و همه می‌توانند آن را ببینند. رمز و کلید در آن نیست، ولی مدل گوشی و آدرس سرور ممکن است باشد.</string>
     <string name="logs_sending">در حال ارسال…</string>
     <string name="logs_sent">گزارش ارسال شد.</string>
     <string name="logs_send_failed">ارسال ناموفق بود: %1$s</string>

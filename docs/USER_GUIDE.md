@@ -101,7 +101,7 @@ Every release includes `TunnelProbe.apk` so you can verify traffic is really blo
 - **Can't connect:** read the message on the main screen. For OpenVPN it distinguishes "server not answering" from "stalled mid‑connection" (usually filtering).
 - **An app has no internet:** check whether it has a per‑app server that's down; unattributable connections are dropped by design.
 - **Fake location not applied:** confirm TunnelLock is selected as the mock‑location app in Developer options, the phone's Location is on, and you turned it on in the *normal* app.
-- **Still stuck:** send a log — Settings → Logs → Send (and a TunnelProbe report for leaks).
+- **Still stuck:** send a log — Settings → Logs → Send (and a TunnelProbe report for leaks). Logs are posted on the project's public GitHub page, where anyone can read them; they hold no passwords or keys.
 
 ## 13. Uninstalling (read first)
 

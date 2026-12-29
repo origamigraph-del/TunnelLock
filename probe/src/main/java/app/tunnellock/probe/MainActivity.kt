@@ -70,6 +70,7 @@ class MainActivity : ComponentActivity() {
         System.setProperty("http.keepAlive", "false")
         ProbeState.createChannels(this)
         ProbeState.load(this)
+        ProbeState.dropOldQueue(this)
         ProbeState.flushOutbox(this)
         setContent {
             MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
@@ -196,6 +197,11 @@ private fun ProbeScreen() {
                         )
                         Text(stringResource(R.string.auto_send), style = MaterialTheme.typography.bodySmall)
                     }
+                    Text(
+                        stringResource(R.string.send_public),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
                 }
             }
             item {

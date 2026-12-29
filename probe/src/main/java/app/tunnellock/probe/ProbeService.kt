@@ -81,6 +81,7 @@ class ProbeService : Service() {
             // Every probe request must open a new connection.
             System.setProperty("http.keepAlive", "false")
             ProbeState.load(this)
+            ProbeState.dropOldQueue(this)
             ProbeState.setRunning(true)
             ProbeState.log(this, "-- probe started (${profileLabel()}, every ${ProbeState.intervalSeconds(this)}s)")
             // The CPU must not sleep between rounds while a test runs.

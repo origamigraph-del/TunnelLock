@@ -1,6 +1,6 @@
 {
-  "id": "2026-12-29-location-choice",
-  "priority": "recommended",
-  "fa": "موقعیت: حالا می‌شود به یک اپ جدا هیچ موقعیتی نداد، یا «GPS بی‌جواب» را برای کل فضای امن روشن کرد. موقعیت جعلی می‌تواند مثل GPS واقعی کمی جابه‌جا شود و بعد از خاموش کردن دیگر روی گوشی نمی‌ماند. برنامه هشدار می‌دهد اگر موقعیت، کشور سرور و ساعت گوشی با هم نخوانند. (علامت «ساختگی» اندروید بدون روت پاک نمی‌شود.) سرور هر اپ: پروتکل، آدرس و پینگ هر سرور دیده می‌شود و سرورهای هم‌نام قاطی نمی‌شوند. از نسخه‌های قبل: ظاهر تازه، سرورهای Amnezia و WireGuard، و موتورهای به‌روز Xray، OpenVPN و OpenSSL.",
-  "en": "Location: a single app can now be given no location at all, or the whole secure space can be set to “GPS gives no answer”. The fake location can move a little like real GPS, and no longer stays on the phone after you turn it off. The app warns when the location, the server's country and the phone's time zone do not fit together. (Android's “mock” mark cannot be removed without root.) Server per app: each server's protocol, address and ping are shown, and servers with the same name are told apart. From the versions before: the new design, Amnezia and WireGuard servers, and updated Xray, OpenVPN and OpenSSL."
+  "id": "2026-12-29-log-sending",
+  "priority": "optional",
+  "fa": "ارسال لاگ دوباره کار می‌کند. لاگ‌ها در صفحهٔ عمومی پروژه در GitHub ثبت می‌شوند و همه می‌توانند آن‌ها را ببینند؛ حالا هر دو برنامه این را کنار دکمهٔ ارسال می‌گویند. ارسال خودکار TunnelProbe بعد از هر تست هم پیش‌فرض خاموش شد.",
+  "en": "Sending logs works again. Logs are posted on the project's public GitHub page, where anyone can read them; both apps now say so next to the send button. TunnelProbe's automatic sending after each test is now off by default."
 }

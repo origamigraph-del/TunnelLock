@@ -136,6 +136,7 @@
     <string name="logs_close">Close</string>
     <string name="hub_logs_copied">Log copied.</string>
     <string name="logs_send">Send to developer</string>
+    <string name="logs_public">If you send it, this log is posted on the project\'s public GitHub page, where anyone can read it. It holds no passwords or keys, but may hold the phone model and server addresses.</string>
     <string name="logs_sending">Sending…</string>
     <string name="logs_sent">Log sent.</string>
     <string name="logs_send_failed">Sending failed: %1$s</string>

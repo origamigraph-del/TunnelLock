@@ -196,7 +196,7 @@ reboot.
 - Releases are announced by `.github/scripts/announce-update.sh`, which posts
   `release/notes.json` (`id`, `priority`, `fa`, `en`) to issue #3. A note is skipped
   if its `id` was already announced.
-- `LogSender` (and TunnelProbe automatically) post logs as comments on issue #4 via
+- `LogSender` (and TunnelProbe, on request) post logs as comments on issue #4 via
   `core/.../report/LogUploader`, using `BuildConfig.LOG_TOKEN` — a token baked in
   **only for official builds** (see `DEVELOPING.md`). `AppLog` must never log
   secrets or one-time tokens (e.g. the activation token inside an opened link).

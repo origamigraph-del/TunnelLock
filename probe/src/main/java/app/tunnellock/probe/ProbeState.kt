@@ -84,7 +84,8 @@ object ProbeState {
     fun homeCountry(context: Context) = prefs(context).getString("home", "IR").orEmpty()
     fun setHomeCountry(context: Context, value: String) = prefs(context).edit().putString("home", value.trim().uppercase()).apply()
     fun realIp(context: Context) = prefs(context).getString("realIp", "").orEmpty()
-    fun autoSend(context: Context) = prefs(context).getBoolean("autoSend", true)
+    /** Off unless turned on: a log is public once sent, and it holds the exit IP and the location. */
+    fun autoSend(context: Context) = prefs(context).getBoolean("autoSend", false)
     fun setAutoSend(context: Context, value: Boolean) = prefs(context).edit().putBoolean("autoSend", value).apply()
     fun setRealIp(context: Context, value: String) = prefs(context).edit().putString("realIp", value.trim()).apply()
 
@@ -173,6 +174,19 @@ object ProbeState {
 
     private fun sha256(text: String): String =
         java.security.MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Once, on the first start of a version that sends only when asked: forgets the logs an
+     * earlier version queued by itself after each test, so that none of them goes out now.
+     */
+    fun dropOldQueue(context: Context) {
+        val app = context.applicationContext
+        if (prefs(app).getBoolean("askedOnly", false)) return
+        prefs(app).edit().putBoolean("askedOnly", true).remove("autoSend").apply()
+        val old = File(app.filesDir, "outbox").listFiles().orEmpty()
+        old.forEach { it.delete() }
+        if (old.isNotEmpty()) log(app, "-- ${old.size} logs queued by an earlier version were dropped, not sent")
+    }
 
     /** Sends queued logs, oldest first. Cheap to call often: no-op while sending or when empty. */
     fun flushOutbox(context: Context) {

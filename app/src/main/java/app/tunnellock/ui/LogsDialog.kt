@@ -3,11 +3,14 @@ package app.tunnellock.ui
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -45,16 +48,21 @@ fun LogsDialog(onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_logs)) },
         text = {
-            if (lines.isEmpty()) {
-                Text(stringResource(R.string.logs_empty))
-            } else {
-                // Logs are English and technical: keep them left-to-right.
-                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
-                    LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(lines.reversed()) { line ->
-                            Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (lines.isEmpty()) {
+                    Text(stringResource(R.string.logs_empty))
+                } else {
+                    // Logs are English and technical: keep them left-to-right.
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        LazyColumn(Modifier.weight(1f, fill = false).heightIn(max = 380.dp)) {
+                            items(lines.reversed()) { line ->
+                                Text(line, fontFamily = FontFamily.Monospace, fontSize = 11.sp, lineHeight = 14.sp)
+                            }
                         }
                     }
+                }
+                if (LogSender.available) {
+                    Text(stringResource(R.string.logs_public), style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
