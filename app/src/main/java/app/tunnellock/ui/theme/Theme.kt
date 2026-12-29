@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
@@ -194,7 +195,8 @@ fun TunnelLockTheme(dark: Boolean = isSystemInDarkTheme(), content: @Composable 
         outline = c.muted,
         outlineVariant = c.line,
     )
-    CompositionLocalProvider(LocalTunnelColors provides c) {
+    // Pages without a Surface or Scaffold around them would otherwise write in black, also in the dark theme.
+    CompositionLocalProvider(LocalTunnelColors provides c, LocalContentColor provides c.ink) {
         MaterialTheme(colorScheme = scheme, typography = TunnelTypography, shapes = TunnelShapes, content = content)
     }
 }

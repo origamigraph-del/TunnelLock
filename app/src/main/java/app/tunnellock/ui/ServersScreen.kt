@@ -275,7 +275,8 @@ fun EmptyNote(text: String) {
 fun AddButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     ExtendedFloatingActionButton(
         onClick = onClick,
-        icon = { Icon(TunnelIcons.Plus, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        // This button hides its text from screen readers, so the icon carries the name.
+        icon = { Icon(TunnelIcons.Plus, contentDescription = text, modifier = Modifier.size(22.dp)) },
         text = { Text(text, style = MaterialTheme.typography.titleMedium) },
         shape = RoundedCornerShape(18.dp),
         containerColor = tl.brand,

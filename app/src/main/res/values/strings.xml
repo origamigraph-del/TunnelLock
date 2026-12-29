@@ -33,7 +33,7 @@
     <string name="msg_nothing_to_import">متنی برای وارد کردن نیست.</string>
     <string name="msg_import_failed">لینک قابل خواندن نیست. %1$s</string>
     <string name="msg_imported">%1$d سرور اضافه شد.</string>
-    <string name="msg_amnezia_subscription">این کلید اشتراک Amnezia Free یا Premium است و فقط در خود برنامهٔ AmneziaVPN کار می‌کند. از سرور شخصی، کلید اتصال یا فایل ‎.conf بگیرید.</string>
+    <string name="msg_amnezia_subscription">این کلید اشتراک Amnezia Free یا Premium است و فقط در خود برنامهٔ AmneziaVPN کار می‌کند. از سرور شخصی، کلید اتصال یا فایل \u2066.conf\u2069 بگیرید.</string>
     <string name="msg_amnezia_admin">این کلید دسترسی کامل به خود سرور است، نه کلید اتصال. در AmneziaVPN بخش اشتراک‌گذاری، برای یک کاربر کلید اتصال بسازید و همان را وارد کنید.</string>
     <string name="msg_amnezia_protocol">پروتکل این کلید پشتیبانی نمی‌شود. در AmneziaVPN برای AmneziaWG، WireGuard، OpenVPN یا XRay کلید بسازید.</string>
     <string name="msg_subscription_empty">اشتراک «%1$s» سروری نداشت.</string>
@@ -316,11 +316,11 @@
     <string name="servers_manual">سرورهای دستی</string>
     <string name="servers_add">افزودن سرور</string>
     <string name="servers_options">گزینه‌های %1$s</string>
-    <string name="servers_paste_hint">لینک vless، vmess، trojan یا ss، یا کلید AmneziaVPN (با vpn:// شروع می‌شود) را کپی کنید و همین را بزنید.</string>
+    <string name="servers_paste_hint">لینک vless، vmess، trojan یا ss، یا کلید AmneziaVPN (با \u2066vpn://\u2069 شروع می‌شود) را کپی کنید و همین را بزنید.</string>
     <string name="servers_scan_hint">با دوربین</string>
     <string name="servers_scan_more">بخش %1$d از %2$d خوانده شد. دوربین را روی کد بعدی نگه دارید.</string>
     <string name="servers_subscription_hint">چند سرور با یک لینک، با به‌روزرسانی خودکار</string>
-    <string name="servers_file_hint">‏.ovpn، ‏.conf (WireGuard و AmneziaWG) یا ‏.vpn</string>
+    <string name="servers_file_hint">\u2066.ovpn\u2069، \u2066.conf\u2069 (WireGuard و AmneziaWG) یا \u2066.vpn\u2069</string>
     <string name="servers_ssh_hint">آدرس، نام کاربری و رمز یا کلید</string>
     <string name="servers_text_hint">چند لینک یا کانفیگ JSON</string>
     <string name="apps_count">%1$d اپ</string>
