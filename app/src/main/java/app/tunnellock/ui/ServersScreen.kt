@@ -4,37 +4,39 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -44,13 +46,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -59,6 +63,9 @@ import app.tunnellock.core.model.Protocol
 import app.tunnellock.data.StoredServer
 import app.tunnellock.data.Subscription
 import app.tunnellock.data.SubscriptionUsage
+import app.tunnellock.ui.theme.TunnelIcons
+import app.tunnellock.ui.theme.mood
+import app.tunnellock.ui.theme.tl
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.util.Locale
@@ -66,6 +73,7 @@ import java.util.Locale
 @Composable
 fun ServersScreen(vm: MainViewModel) {
     val context = LocalContext.current
+    val status by vm.status.collectAsStateWithLifecycle()
     val servers by vm.store.servers.collectAsStateWithLifecycle()
     val subscriptions by vm.store.subscriptions.collectAsStateWithLifecycle()
     val selectedId by vm.store.selectedId.collectAsStateWithLifecycle()
@@ -74,8 +82,11 @@ fun ServersScreen(vm: MainViewModel) {
     val loginRequest by vm.loginRequest.collectAsStateWithLifecycle()
     val sshForm by vm.sshForm.collectAsStateWithLifecycle()
 
+    var showAdd by remember { mutableStateOf(false) }
     var showPaste by remember { mutableStateOf(false) }
     var showSubscription by remember { mutableStateOf(false) }
+    var menuFor by remember { mutableStateOf<StoredServer?>(null) }
+    var subMenuFor by remember { mutableStateOf<Subscription?>(null) }
     var toDelete by remember { mutableStateOf<StoredServer?>(null) }
     var subToDelete by remember { mutableStateOf<Subscription?>(null) }
 
@@ -87,92 +98,104 @@ fun ServersScreen(vm: MainViewModel) {
         uri?.let(vm::importOvpnFile)
     }
 
-    Column(Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            AssistChip(
-                onClick = {
-                    val text = clipboardText(context)
-                    if (text.isNullOrBlank()) showPaste = true else vm.importText(text)
+    Box(Modifier.fillMaxSize().background(tl.bg)) {
+        Column(Modifier.fillMaxSize()) {
+            val count = stringResource(R.string.servers_count, servers.size)
+            TabHeader(
+                title = stringResource(R.string.tab_servers),
+                subtitle = if (subscriptions.isEmpty()) {
+                    count
+                } else {
+                    count + " · " + stringResource(R.string.servers_subscription_count, subscriptions.size)
                 },
-                label = { Text(stringResource(R.string.servers_paste)) },
-            )
-            AssistChip(onClick = { showPaste = true }, label = { Text(stringResource(R.string.servers_text)) })
-            AssistChip(
-                onClick = {
-                    scanner.launch(
-                        ScanOptions()
-                            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                            .setBeepEnabled(false)
-                            .setOrientationLocked(false)
-                            .setPrompt(""),
-                    )
-                },
-                label = { Text(stringResource(R.string.servers_scan)) },
-            )
-            AssistChip(onClick = { showSubscription = true }, label = { Text(stringResource(R.string.servers_subscription)) })
-            AssistChip(onClick = { ovpnPicker.launch(arrayOf("*/*")) }, label = { Text(stringResource(R.string.servers_ovpn_file)) })
-            AssistChip(onClick = vm::newSsh, label = { Text(stringResource(R.string.servers_ssh)) })
-            AssistChip(
-                onClick = vm::testAll,
-                enabled = !testing && servers.isNotEmpty(),
-                label = { Text(stringResource(R.string.servers_test)) },
-            )
-        }
-        if (testing) LinearProgressIndicator(Modifier.fillMaxWidth())
-
-        if (servers.isEmpty() && subscriptions.isEmpty()) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(32.dp),
-                contentAlignment = Alignment.Center,
+                mood = status.phase.mood(),
             ) {
-                Text(
-                    stringResource(R.string.servers_empty),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (servers.isNotEmpty()) {
+                    GlassButton(stringResource(R.string.servers_test), TunnelIcons.Pulse, enabled = !testing, onClick = vm::testAll)
+                }
             }
-        } else {
-            LazyColumn(
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (subscriptions.isNotEmpty()) {
-                    item { SectionTitle(stringResource(R.string.servers_subscriptions)) }
-                    items(subscriptions, key = { "sub-" + it.id }) { sub ->
-                        SubscriptionRow(
-                            sub = sub,
-                            busy = sub.id in updating,
-                            onUpdate = { vm.updateSubscription(sub) },
-                            onDelete = { subToDelete = sub },
-                        )
+            if (testing) LinearProgressIndicator(Modifier.fillMaxWidth(), color = tl.brand, trackColor = tl.line)
+            if (servers.isEmpty() && subscriptions.isEmpty()) {
+                EmptyNote(stringResource(R.string.servers_empty))
+            } else {
+                // Room at the end so the add button never covers the last row.
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(bottom = 100.dp)) {
+                    val known = subscriptions.map { it.id }.toSet()
+                    subscriptions.forEach { sub ->
+                        item(key = "sub-" + sub.id) {
+                            Column(Modifier.background(tl.surface)) {
+                                Line()
+                                SubscriptionRow(
+                                    sub,
+                                    busy = sub.id in updating,
+                                    onUpdate = { vm.updateSubscription(sub) },
+                                    onMenu = { subMenuFor = sub },
+                                )
+                                Line()
+                            }
+                        }
+                        serverRows(servers.filter { it.subscriptionId == sub.id }, selectedId, vm::select) { menuFor = it }
+                        item(key = "end-" + sub.id) { Spacer(Modifier.height(14.dp)) }
+                    }
+                    val manual = servers.filter { it.subscriptionId !in known }
+                    if (manual.isNotEmpty()) {
+                        if (subscriptions.isNotEmpty()) {
+                            item(key = "manual") { SectionTitle(stringResource(R.string.servers_manual)) }
+                        }
+                        item(key = "manual-line") { Line() }
+                        serverRows(manual, selectedId, vm::select) { menuFor = it }
                     }
                 }
-                item { SectionTitle(stringResource(R.string.servers_list, servers.size)) }
-                items(servers, key = { it.id }) { server ->
-                    ServerRow(
-                        server = server,
-                        selected = server.id == selectedId,
-                        onClick = { vm.select(server) },
-                        onEditLogin = when (server.protocol) {
-                            Protocol.OPENVPN.label -> { { vm.editLogin(server) } }
-                            Protocol.SSH.label -> { { vm.editSsh(server) } }
-                            else -> null
-                        },
-                        onDelete = { toDelete = server },
-                    )
-                }
             }
         }
+        AddButton(stringResource(R.string.servers_add), Modifier.align(Alignment.BottomEnd)) { showAdd = true }
     }
 
+    if (showAdd) {
+        AddServerSheet(
+            onDismiss = { showAdd = false },
+            onPaste = {
+                val text = clipboardText(context)
+                if (text.isNullOrBlank()) showPaste = true else vm.importText(text)
+            },
+            onScan = {
+                scanner.launch(
+                    ScanOptions()
+                        .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setBeepEnabled(false)
+                        .setOrientationLocked(false)
+                        .setPrompt(""),
+                )
+            },
+            onSubscription = { showSubscription = true },
+            onOvpn = { ovpnPicker.launch(arrayOf("*/*")) },
+            onSsh = vm::newSsh,
+            onText = { showPaste = true },
+        )
+    }
+    menuFor?.let { server ->
+        val edit: (() -> Unit)? = when (server.protocol) {
+            Protocol.OPENVPN.label -> { { vm.editLogin(server) } }
+            Protocol.SSH.label -> { { vm.editSsh(server) } }
+            else -> null
+        }
+        MenuSheet(
+            title = server.name,
+            subtitle = ltr("${server.protocol} · ${server.address}"),
+            onEdit = edit,
+            onDelete = { toDelete = server },
+            onDismiss = { menuFor = null },
+        )
+    }
+    subMenuFor?.let { sub ->
+        MenuSheet(
+            title = sub.name,
+            subtitle = ltr(sub.url),
+            onEdit = null,
+            onDelete = { subToDelete = sub },
+            onDismiss = { subMenuFor = null },
+        )
+    }
     if (showPaste) {
         PasteDialog(onDismiss = { showPaste = false }, onImport = {
             vm.importText(it)
@@ -217,6 +240,18 @@ fun ServersScreen(vm: MainViewModel) {
     }
 }
 
+private fun LazyListScope.serverRows(
+    servers: List<StoredServer>,
+    selectedId: String?,
+    onSelect: (StoredServer) -> Unit,
+    onMenu: (StoredServer) -> Unit,
+) = items(servers, key = { it.id }) { server ->
+    Column(Modifier.background(tl.surface)) {
+        ServerRow(server, selected = server.id == selectedId, onClick = { onSelect(server) }, onMenu = { onMenu(server) })
+        Line()
+    }
+}
+
 private fun clipboardText(context: Context): String? {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     val clip = clipboard.primaryClip ?: return null
@@ -225,50 +260,74 @@ private fun clipboardText(context: Context): String? {
 }
 
 @Composable
-fun SectionTitle(text: String) {
-    Text(
-        text,
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+fun EmptyNote(text: String) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp), contentAlignment = Alignment.Center) {
+        Text(text, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center, color = tl.muted)
+    }
+}
+
+/** The floating "add" button of a list. */
+@Composable
+fun AddButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    ExtendedFloatingActionButton(
+        onClick = onClick,
+        icon = { Icon(TunnelIcons.Plus, contentDescription = null, modifier = Modifier.size(22.dp)) },
+        text = { Text(text, style = MaterialTheme.typography.titleMedium) },
+        shape = RoundedCornerShape(18.dp),
+        containerColor = tl.brand,
+        contentColor = tl.onBrand,
+        modifier = modifier.padding(20.dp),
+    )
+}
+
+/** The picked one is filled, the others are rings. */
+@Composable
+fun PickDot(selected: Boolean) {
+    Spacer(
+        Modifier
+            .size(22.dp)
+            .border(if (selected) 7.dp else 2.dp, if (selected) tl.brand else tl.muted, CircleShape),
     )
 }
 
 @Composable
-private fun ServerRow(
-    server: StoredServer,
-    selected: Boolean,
-    onClick: () -> Unit,
-    onEditLogin: (() -> Unit)?,
-    onDelete: () -> Unit,
-) {
-    val colors = if (selected) {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    } else {
-        CardDefaults.cardColors()
-    }
-    Card(onClick = onClick, colors = colors, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = selected, onClick = onClick)
+private fun ServerRow(server: StoredServer, selected: Boolean, onClick: () -> Unit, onMenu: () -> Unit) {
+    val quiet = if (selected) tl.onSoft else tl.muted
+    Row(
+        Modifier.fillMaxWidth().background(if (selected) tl.soft else tl.surface).padding(end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            Modifier
+                .weight(1f)
+                .selectable(selected, role = Role.RadioButton, onClick = onClick)
+                .heightIn(min = 64.dp)
+                .padding(start = 20.dp, end = 8.dp, top = 9.dp, bottom = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            PickDot(selected)
             Column(Modifier.weight(1f)) {
-                Text(server.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    server.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) tl.onSoft else tl.ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
                 Text(
                     ltr("${server.protocol} · ${server.address}"),
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = quiet,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
             Latency(server.latencyMs)
-            if (onEditLogin != null) {
-                IconButton(onClick = onEditLogin) {
-                    Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.ovpn_edit_login))
-                }
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.dialog_delete))
-            }
+        }
+        IconButton(onClick = onMenu) {
+            Icon(TunnelIcons.More, contentDescription = stringResource(R.string.servers_options, server.name), tint = quiet)
         }
     }
 }
@@ -289,42 +348,109 @@ private fun usageText(usage: SubscriptionUsage): String {
 private fun gigabytes(bytes: Long) = ltr(String.format(Locale.US, "%.1f GB", bytes / 1_073_741_824.0))
 
 @Composable
-private fun Latency(ms: Long?) {
-    if (ms == null) return
-    val (text, color) = when {
-        ms < 0 -> stringResource(R.string.servers_latency_failed) to MaterialTheme.colorScheme.error
-        ms < 800 -> ltr("$ms ms") to Color(0xFF2E7D32)
-        else -> ltr("$ms ms") to Color(0xFFEF8F00)
+private fun SubscriptionRow(sub: Subscription, busy: Boolean, onUpdate: () -> Unit, onMenu: () -> Unit) {
+    val usage = sub.usage
+    Column(Modifier.padding(start = 20.dp, end = 6.dp, top = 8.dp, bottom = 12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(sub.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    if (usage != null) usageText(usage) else ltr(sub.url),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = tl.muted,
+                    maxLines = if (usage != null) 2 else 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (busy) {
+                Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
+                }
+            } else {
+                IconButton(onClick = onUpdate) {
+                    Icon(TunnelIcons.Refresh, contentDescription = stringResource(R.string.servers_update), tint = tl.brand)
+                }
+            }
+            IconButton(onClick = onMenu) {
+                Icon(TunnelIcons.More, contentDescription = stringResource(R.string.servers_options, sub.name), tint = tl.muted)
+            }
+        }
+        if (usage != null && usage.totalBytes > 0) {
+            val used = (usage.usedBytes.toFloat() / usage.totalBytes).coerceIn(0f, 1f)
+            Box(Modifier.padding(end = 14.dp, top = 6.dp).fillMaxWidth().height(6.dp).background(tl.line, CircleShape)) {
+                // Nearly used up: say so with the colour too.
+                Box(Modifier.fillMaxWidth(used).height(6.dp).background(if (used > 0.9f) tl.amber else tl.brand, CircleShape))
+            }
+        }
     }
-    Text(text, color = color, style = MaterialTheme.typography.labelMedium)
 }
 
 @Composable
-private fun SubscriptionRow(sub: Subscription, busy: Boolean, onUpdate: () -> Unit, onDelete: () -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(sub.name, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    ltr(sub.url),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                sub.usage?.let { usage -> Text(usageText(usage), style = MaterialTheme.typography.bodySmall) }
-            }
-            if (busy) {
-                CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-            } else {
-                IconButton(onClick = onUpdate) {
-                    Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.servers_update))
-                }
-            }
-            IconButton(onClick = onDelete) {
-                Icon(Icons.Filled.Delete, contentDescription = stringResource(R.string.dialog_delete))
-            }
+private fun AddServerSheet(
+    onDismiss: () -> Unit,
+    onPaste: () -> Unit,
+    onScan: () -> Unit,
+    onSubscription: () -> Unit,
+    onOvpn: () -> Unit,
+    onSsh: () -> Unit,
+    onText: () -> Unit,
+) {
+    TunnelSheet(onDismiss) {
+        val pick = { action: () -> Unit ->
+            onDismiss()
+            action()
         }
+        SheetTitle(stringResource(R.string.servers_add))
+        BigButton(
+            stringResource(R.string.servers_paste),
+            Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+            icon = TunnelIcons.Clipboard,
+        ) { pick(onPaste) }
+        Text(
+            stringResource(R.string.servers_paste_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = tl.muted,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+        )
+        SheetRow(TunnelIcons.Qr, stringResource(R.string.servers_scan), stringResource(R.string.servers_scan_hint)) { pick(onScan) }
+        SheetRow(TunnelIcons.Link, stringResource(R.string.servers_subscription), stringResource(R.string.servers_subscription_hint)) {
+            pick(onSubscription)
+        }
+        SheetRow(TunnelIcons.File, stringResource(R.string.servers_ovpn_file), stringResource(R.string.servers_ovpn_hint)) { pick(onOvpn) }
+        SheetRow(TunnelIcons.Terminal, stringResource(R.string.servers_ssh), stringResource(R.string.servers_ssh_hint)) { pick(onSsh) }
+        SheetRow(TunnelIcons.Text, stringResource(R.string.servers_text), stringResource(R.string.servers_text_hint)) { pick(onText) }
+    }
+}
+
+@Composable
+private fun SheetRow(icon: ImageVector, title: String, subtitle: String, onClick: () -> Unit) =
+    InfoRow(title, subtitle, onClick = onClick, leading = { RowIcon(icon) })
+
+@Composable
+private fun MenuSheet(title: String, subtitle: String, onEdit: (() -> Unit)?, onDelete: () -> Unit, onDismiss: () -> Unit) {
+    TunnelSheet(onDismiss) {
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = tl.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+        if (onEdit != null) {
+            Line()
+            InfoRow(stringResource(R.string.ovpn_edit_login), null, leading = { RowIcon(TunnelIcons.Edit, tl.ink) }, onClick = {
+                onDismiss()
+                onEdit()
+            })
+        }
+        Line()
+        InfoRow(
+            stringResource(R.string.dialog_delete),
+            null,
+            titleColor = tl.red,
+            leading = { RowIcon(TunnelIcons.Trash, tl.red) },
+            onClick = {
+                onDismiss()
+                onDelete()
+            },
+        )
     }
 }
 

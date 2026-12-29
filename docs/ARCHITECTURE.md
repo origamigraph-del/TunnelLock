@@ -155,7 +155,7 @@ reboot.
   informational and gates instead on "mock is set device-wide".)
 - `MockLocationService` is a personal-profile foreground service that follows
   `AppStore.mockLocation` and is resumed on app open (`MainActivity`) and on boot
-  (`BootReceiver`). The **map picker** (`SetupScreen.MapPickerDialog`) uses osmdroid
+  (`BootReceiver`). The **map picker** (`FakeLocationPage.MapPickerDialog`) uses osmdroid
   (OpenStreetMap, no API key) with a center crosshair and the required
   `CopyrightOverlay` attribution; tiles cache to app-internal storage.
 

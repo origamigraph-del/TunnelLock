@@ -1,19 +1,17 @@
 package app.tunnellock.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.List
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -28,18 +26,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import app.tunnellock.R
+import app.tunnellock.ui.theme.TunnelIcons
+import app.tunnellock.ui.theme.tl
 
-private enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
-    HOME(R.string.tab_home, Icons.Filled.Home),
-    SERVERS(R.string.tab_servers, Icons.AutoMirrored.Filled.List),
-    APPS(R.string.tab_apps, Icons.Filled.Lock),
-    SETTINGS(R.string.tab_settings, Icons.Filled.Settings),
+enum class Tab(@StringRes val label: Int, val icon: ImageVector) {
+    HOME(R.string.tab_home, TunnelIcons.Home),
+    SERVERS(R.string.tab_servers, TunnelIcons.Servers),
+    APPS(R.string.tab_apps, TunnelIcons.Apps),
+    SETTINGS(R.string.tab_settings, TunnelIcons.Settings),
 }
 
 /** The app inside the secure space. */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainScreen(vm: MainViewModel = viewModel()) {
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
@@ -47,33 +47,44 @@ fun MainScreen(vm: MainViewModel = viewModel()) {
 
     LaunchedEffect(Unit) { vm.ensureGuard() }
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
+    BackHandler(enabled = tab != Tab.HOME) { tab = Tab.HOME }
 
     Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(tab.label)) }) },
-        bottomBar = {
-            NavigationBar {
-                Tab.entries.forEach { item ->
-                    NavigationBarItem(
-                        selected = tab == item,
-                        onClick = { tab = item },
-                        icon = { Icon(item.icon, contentDescription = null) },
-                        label = { Text(stringResource(item.label)) },
-                    )
-                }
-            }
-        },
+        containerColor = tl.bg,
+        bottomBar = { TabBar(tab) { tab = it } },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Box(
-            Modifier
-                .padding(padding)
-                .fillMaxSize(),
-        ) {
+        // Only the bottom: every tab paints its dark header under the status bar.
+        Box(Modifier.padding(bottom = padding.calculateBottomPadding()).fillMaxSize()) {
             when (tab) {
-                Tab.HOME -> HomeScreen(vm, onOpenServers = { tab = Tab.SERVERS }, onOpenApps = { tab = Tab.APPS })
+                Tab.HOME -> HomeScreen(vm, onOpen = { tab = it })
                 Tab.SERVERS -> ServersScreen(vm)
                 Tab.APPS -> AppsScreen(vm)
                 Tab.SETTINGS -> SettingsScreen(vm)
+            }
+        }
+    }
+}
+
+@Composable
+fun TabBar(tab: Tab, onSelect: (Tab) -> Unit) {
+    Column {
+        Line()
+        NavigationBar(containerColor = tl.surface, tonalElevation = 0.dp) {
+            Tab.entries.forEach { item ->
+                NavigationBarItem(
+                    selected = tab == item,
+                    onClick = { onSelect(item) },
+                    icon = { Icon(item.icon, contentDescription = null, modifier = Modifier.size(22.dp)) },
+                    label = { Text(stringResource(item.label), style = MaterialTheme.typography.labelSmall) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = tl.brand,
+                        selectedTextColor = tl.brand,
+                        indicatorColor = tl.soft,
+                        unselectedIconColor = tl.muted,
+                        unselectedTextColor = tl.muted,
+                    ),
+                )
             }
         }
     }

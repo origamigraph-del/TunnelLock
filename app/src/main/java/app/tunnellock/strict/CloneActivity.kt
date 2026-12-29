@@ -1,31 +1,17 @@
 package app.tunnellock.strict
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,8 +29,18 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.tunnellock.R
 import app.tunnellock.data.AppLog
-import app.tunnellock.ui.NoticeCard
+import app.tunnellock.ui.BackHeader
+import app.tunnellock.ui.BigButton
+import app.tunnellock.ui.BottomBar
+import app.tunnellock.ui.InfoRow
+import app.tunnellock.ui.InstallPermissionNotice
+import app.tunnellock.ui.Line
+import app.tunnellock.ui.Page
+import app.tunnellock.ui.RowIcon
+import app.tunnellock.ui.Tick
+import app.tunnellock.ui.theme.TunnelIcons
 import app.tunnellock.ui.theme.TunnelLockTheme
+import app.tunnellock.ui.theme.tl
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -172,7 +168,6 @@ class CloneActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CloneScreen(onDone: () -> Unit) {
     val context = LocalContext.current
@@ -183,69 +178,50 @@ private fun CloneScreen(onDone: () -> Unit) {
         onPauseOrDispose { }
     }
     val needsInstaller = items.any { it.status == CloneStatus.WAITING && !it.target.system }
+    CloneContent(items, askPermission = needsInstaller && !canInstall, onDone = onDone)
+}
 
-    Scaffold(
-        topBar = { CenterAlignedTopAppBar(title = { Text(stringResource(R.string.clone_title)) }) },
-        bottomBar = {
-            Button(
-                onClick = onDone,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-            ) { Text(stringResource(R.string.clone_done)) }
-        },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+@Composable
+fun CloneContent(items: List<CloneItem>, askPermission: Boolean, onDone: () -> Unit) {
+    Page(
+        header = { BackHeader(stringResource(R.string.clone_title), onBack = onDone) },
+        bottom = { BottomBar { BigButton(stringResource(R.string.clone_done), Modifier.weight(1f), onClick = onDone) } },
+    ) {
+        LazyColumn(Modifier.fillMaxSize()) {
             item {
                 Text(
                     stringResource(R.string.clone_hint),
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = tl.muted,
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
                 )
             }
-            if (needsInstaller && !canInstall) {
-                item {
-                    NoticeCard(
-                        text = stringResource(R.string.apps_install_permission),
-                        isError = true,
-                        action = stringResource(R.string.apps_open_settings),
-                        onAction = {
-                            context.startActivity(
-                                Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
-                            )
-                        },
-                    )
-                }
+            if (askPermission) {
+                item { InstallPermissionNotice(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp)) }
             }
+            if (items.isNotEmpty()) item { Line() }
             items(items, key = { it.target.packageName }) { item ->
-                ListItem(
-                    headlineContent = { Text(item.target.label) },
-                    supportingContent = {
-                        Text(
-                            when (item.status) {
-                                CloneStatus.WAITING -> stringResource(R.string.clone_waiting)
-                                CloneStatus.WORKING -> stringResource(R.string.clone_working)
-                                CloneStatus.CONFIRM -> stringResource(R.string.clone_confirm)
-                                CloneStatus.DONE -> stringResource(R.string.clone_done_item)
-                                CloneStatus.FAILED -> stringResource(R.string.clone_failed, item.message.orEmpty())
-                            },
-                        )
+                val failed = item.status == CloneStatus.FAILED
+                InfoRow(
+                    item.target.label,
+                    when (item.status) {
+                        CloneStatus.WAITING -> stringResource(R.string.clone_waiting)
+                        CloneStatus.WORKING -> stringResource(R.string.clone_working)
+                        CloneStatus.CONFIRM -> stringResource(R.string.clone_confirm)
+                        CloneStatus.DONE -> stringResource(R.string.clone_done_item)
+                        CloneStatus.FAILED -> stringResource(R.string.clone_failed, item.message.orEmpty())
                     },
-                    trailingContent = {
-                        when (item.status) {
-                            CloneStatus.DONE -> Icon(Icons.Filled.CheckCircle, null, tint = MaterialTheme.colorScheme.primary)
-                            CloneStatus.FAILED -> Icon(Icons.Filled.Warning, null, tint = MaterialTheme.colorScheme.error)
-                            CloneStatus.WAITING -> Unit
-                            else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
-                        }
-                    },
-                )
+                    background = tl.surface,
+                    subtitleColor = if (failed) tl.red else tl.muted,
+                ) {
+                    when (item.status) {
+                        CloneStatus.DONE -> Tick()
+                        CloneStatus.FAILED -> RowIcon(TunnelIcons.Alert, tl.red)
+                        CloneStatus.WAITING -> Unit
+                        else -> CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    }
+                }
+                Line()
             }
         }
     }

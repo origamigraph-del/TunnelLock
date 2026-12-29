@@ -4,53 +4,47 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
 import android.content.pm.CrossProfileApps
+import android.net.Uri
 import android.os.Build
 import android.os.UserHandle
 import android.os.UserManager
+import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,30 +56,32 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunnellock.R
+import app.tunnellock.TunnelLockApp
+import app.tunnellock.core.parser.LinkExtractor
 import app.tunnellock.data.UpdateChecker
 import app.tunnellock.strict.PhoneApp
-import app.tunnellock.strict.ShareLinkActivity
-import app.tunnellock.core.parser.LinkExtractor
 import app.tunnellock.strict.PhoneApps
 import app.tunnellock.strict.Policy
+import app.tunnellock.strict.ShareLinkActivity
 import app.tunnellock.tile.ToggleTileService
+import app.tunnellock.ui.theme.Mood
+import app.tunnellock.ui.theme.StatusBarIcons
+import app.tunnellock.ui.theme.TunnelIcons
+import app.tunnellock.ui.theme.tl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -110,7 +106,7 @@ fun SetupScreen() {
     if (space == null) {
         CreateSecureSpace(onCreated = { secureSpaces = crossProfile.targetUserProfiles })
     } else {
-        PersonalHub(space)
+        PersonalSide(space)
     }
 }
 
@@ -131,80 +127,111 @@ private fun CreateSecureSpace(onCreated: () -> Unit) {
         waiting = result.resultCode == Activity.RESULT_OK
     }
 
-    Scaffold { padding ->
+    WelcomePage(
+        canCreate = canCreate,
+        waiting = waiting,
+        launchError = launchError,
+        onCreate = {
+            launchError = false
+            try {
+                provision.launch(Policy.provisioningIntent(context))
+            } catch (e: Exception) {
+                launchError = true
+            }
+        },
+    )
+}
+
+@Composable
+fun WelcomePage(canCreate: Boolean, waiting: Boolean, launchError: Boolean, onCreate: () -> Unit) {
+    StatusBarIcons(light = true)
+    Column(Modifier.fillMaxSize().background(tl.bg).verticalScroll(rememberScrollState())) {
+        Box(Modifier.fillMaxWidth().closedGate(Mood.ON, doorWidth = 108.dp, doorHeight = 128.dp, floor = 20.dp)) {
+            Spacer(Modifier.statusBarsPadding().height(228.dp))
+            Spacer(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .background(tl.bg, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)),
+            )
+        }
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            Modifier.navigationBarsPadding().padding(start = 20.dp, end = 20.dp, top = 6.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                Icons.Filled.Lock,
-                contentDescription = null,
-                modifier = Modifier.size(72.dp),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
-
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(stringResource(R.string.setup_steps_title), style = MaterialTheme.typography.titleMedium)
-                    listOf(
-                        R.string.setup_step1,
-                        R.string.setup_step2,
-                        R.string.setup_step3,
-                        R.string.setup_step4,
-                        R.string.setup_step5,
-                    ).forEach { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
-                }
-            }
-
+            Text(stringResource(R.string.setup_title), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.setup_intro), style = MaterialTheme.typography.bodyLarge, color = tl.muted)
+            Step(1, stringResource(R.string.setup_step1), stringResource(R.string.setup_step1_desc))
+            Step(2, stringResource(R.string.setup_step2), stringResource(R.string.setup_step2_desc))
+            Step(3, stringResource(R.string.setup_step3), stringResource(R.string.setup_step3_desc))
+            Spacer(Modifier.height(4.dp))
             when {
-                waiting -> {
-                    CircularProgressIndicator()
-                    Text(stringResource(R.string.setup_waiting), textAlign = TextAlign.Center)
+                waiting -> Row(
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+                ) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 3.dp)
+                    Text(stringResource(R.string.setup_waiting), style = MaterialTheme.typography.bodyLarge)
                 }
 
-                canCreate -> Button(
-                    onClick = {
-                        launchError = false
-                        try {
-                            provision.launch(Policy.provisioningIntent(context))
-                        } catch (e: Exception) {
-                            launchError = true
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text(stringResource(R.string.setup_create)) }
+                canCreate -> {
+                    BigButton(stringResource(R.string.setup_create), Modifier.fillMaxWidth(), onClick = onCreate)
+                    Text(
+                        stringResource(R.string.setup_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = tl.muted,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
-                else -> ErrorNote(stringResource(R.string.setup_cannot_create))
+                else -> NoticeCard(
+                    title = stringResource(R.string.setup_cannot_create),
+                    text = stringResource(R.string.setup_cannot_create_desc),
+                    kind = NoticeKind.RED,
+                )
             }
-            if (launchError) ErrorNote(stringResource(R.string.setup_provisioning_missing))
-
-            Text(
-                stringResource(R.string.setup_note),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            if (launchError) NoticeCard(stringResource(R.string.setup_provisioning_missing), kind = NoticeKind.RED)
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PersonalHub(space: UserHandle) {
+private fun Step(number: Int, title: String, text: String) {
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(
+            Modifier
+                .size(30.dp)
+                .background(tl.soft, RoundedCornerShape(topStart = 15.dp, topEnd = 15.dp, bottomStart = 4.dp, bottomEnd = 4.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                stringResource(R.string.number, number),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = tl.onSoft,
+            )
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.labelLarge)
+            Text(text, style = MaterialTheme.typography.bodySmall, color = tl.muted)
+        }
+    }
+}
+
+private enum class PersonalPage { HUB, PICK, OUTSIDE, LINK, LOCATION }
+
+/** The personal side once the secure space exists: a hub and its pages. */
+@Composable
+private fun PersonalSide(space: UserHandle) {
     val context = LocalContext.current
     val crossProfile = remember { context.getSystemService(CrossProfileApps::class.java) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    var page by rememberSaveable { mutableStateOf(PersonalPage.HUB) }
     var apps by remember { mutableStateOf<List<PhoneApp>?>(null) }
-    var selected by remember { mutableStateOf(setOf<String>()) }
-    var query by rememberSaveable { mutableStateOf("") }
     var reload by remember { mutableIntStateOf(0) }
 
     LifecycleResumeEffect(Unit) {
@@ -226,74 +253,28 @@ private fun PersonalHub(space: UserHandle) {
     var tileOn by remember { mutableStateOf(ToggleTileService.isEnabled(context)) }
     var showLogs by remember { mutableStateOf(false) }
     if (showLogs) LogsDialog(onDismiss = { showLogs = false })
+    val mock by (context.applicationContext as TunnelLockApp).store.mockLocation.collectAsStateWithLifecycle()
+    // Copies left outside have no protection: one wrong tap and the real IP is out.
+    val outside = apps.orEmpty().filter { it.inSecureSpace && it.packageName != PhoneApps.PROBE_PACKAGE }
 
-    Scaffold(
-        topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
-                actions = {
-                    // The personal side has its own log (the hand-over happens here).
-                    TextButton(onClick = { showLogs = true }) { Text(stringResource(R.string.settings_logs)) }
-                },
-            )
-        },
-        bottomBar = {
-            if (selected.isNotEmpty()) {
-                Button(
-                    onClick = {
-                        val chosen = apps.orEmpty().filter { it.packageName in selected }
-                        when (val result = PhoneApps.send(context, space, chosen)) {
-                            is PhoneApps.SendResult.Failed -> {
-                                scope.launch { snackbar.showSnackbar(String.format(sendFailed, result.reason)) }
-                            }
-                            else -> {
-                                selected = emptySet()
-                            }
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
-                ) { Text(stringResource(R.string.hub_add_selected, selected.size)) }
-            }
-        },
-        snackbarHost = { SnackbarHost(snackbar) },
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            item {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(stringResource(R.string.hub_intro), style = MaterialTheme.typography.bodyMedium)
-                        FilledTonalButton(
-                            onClick = {
-                                crossProfile.startMainActivity(ComponentName(context, MainActivity::class.java), space)
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) { Text(stringResource(R.string.setup_open)) }
-                    }
-                }
-            }
-            if (spacePaused) {
-                item { NoticeCard(text = stringResource(R.string.hub_space_paused), isError = true) }
-            }
-            update?.takeIf { it.status.pending.isNotEmpty() || it.status.upstream.isNotEmpty() }?.let { info ->
-                item { UpdateCard(info, inSecureSpace = false) }
-            }
-            // Copies left outside have no protection: one wrong tap and the real IP is out.
-            val outside = apps.orEmpty().filter { it.inSecureSpace && it.packageName != PhoneApps.PROBE_PACKAGE }
-            if (outside.isNotEmpty()) {
-                item { OutsideCopies(outside) }
-            }
-            item { MockLocationCard() }
-            item { OpenLinkCard() }
-            item {
-                val setTile = { on: Boolean ->
+    BackHandler(enabled = page != PersonalPage.HUB) { page = PersonalPage.HUB }
+    val toHub = { page = PersonalPage.HUB }
+
+    Box(Modifier.fillMaxSize().background(tl.bg)) {
+        when (page) {
+            PersonalPage.HUB -> HubPage(
+                paused = spacePaused,
+                update = update?.takeIf { it.status.pending.isNotEmpty() || it.status.upstream.isNotEmpty() },
+                outsideCount = outside.size,
+                insideCount = apps?.count { it.inSecureSpace },
+                mockOn = mock.isNotBlank(),
+                tileOn = tileOn,
+                onEnter = { crossProfile.startMainActivity(ComponentName(context, MainActivity::class.java), space) },
+                onPick = { page = PersonalPage.PICK },
+                onOutside = { page = PersonalPage.OUTSIDE },
+                onLink = { page = PersonalPage.LINK },
+                onLocation = { page = PersonalPage.LOCATION },
+                onTile = { on ->
                     ToggleTileService.setEnabled(context, on)
                     tileOn = on
                     if (on && Build.VERSION.SDK_INT >= 33) {
@@ -301,69 +282,206 @@ private fun PersonalHub(space: UserHandle) {
                             if (added) scope.launch { snackbar.showSnackbar(tileAdded) }
                         }
                     }
-                }
-                ListItem(
-                    modifier = Modifier.clickable { setTile(!tileOn) },
-                    headlineContent = { Text(stringResource(R.string.hub_tile)) },
-                    supportingContent = { Text(stringResource(R.string.hub_tile_desc)) },
-                    trailingContent = { Switch(checked = tileOn, onCheckedChange = { setTile(it) }) },
-                )
+                },
+                // The personal side has its own log (the hand-over happens here).
+                onLogs = { showLogs = true },
+            )
+
+            PersonalPage.PICK -> PickAppsPage(
+                apps = apps,
+                onBack = toHub,
+                onAdd = { chosen ->
+                    when (val result = PhoneApps.send(context, space, chosen)) {
+                        is PhoneApps.SendResult.Failed -> {
+                            scope.launch { snackbar.showSnackbar(String.format(sendFailed, result.reason)) }
+                            false
+                        }
+                        else -> true
+                    }
+                },
+            )
+
+            PersonalPage.OUTSIDE -> OutsidePage(outside, toHub) { removeOutsideCopy(context, it) }
+            PersonalPage.LINK -> OpenLinkPage(toHub)
+            PersonalPage.LOCATION -> FakeLocationPage(toHub)
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 80.dp))
+    }
+}
+
+@Composable
+fun HubPage(
+    paused: Boolean,
+    update: UpdateChecker.Info?,
+    outsideCount: Int,
+    insideCount: Int?,
+    mockOn: Boolean,
+    tileOn: Boolean,
+    onEnter: () -> Unit,
+    onPick: () -> Unit,
+    onOutside: () -> Unit,
+    onLink: () -> Unit,
+    onLocation: () -> Unit,
+    onTile: (Boolean) -> Unit,
+    onLogs: () -> Unit,
+) {
+    StatusBarIcons(light = tl.dark)
+    val margin = Modifier.padding(horizontal = 20.dp)
+    Column(
+        Modifier.fillMaxSize().background(tl.bg).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold)
+            PlaceChip(inside = false, color = tl.muted, border = tl.track)
+        }
+        if (paused) {
+            NoticeCard(
+                title = stringResource(R.string.hub_space_paused_title),
+                text = stringResource(R.string.hub_space_paused),
+                kind = NoticeKind.RED,
+                modifier = margin,
+            )
+        }
+        EnterCard(margin, onEnter)
+        if (update != null) UpdateCard(update, inSecureSpace = false, modifier = margin)
+        if (outsideCount > 0) {
+            NoticeCard(
+                title = stringResource(R.string.hub_outside_title, outsideCount),
+                text = stringResource(R.string.hub_outside_body),
+                action = stringResource(R.string.hub_outside_open),
+                onAction = onOutside,
+                modifier = margin,
+            )
+        }
+        Group(Modifier.padding(bottom = 20.dp)) {
+            InfoRow(
+                stringResource(R.string.hub_apps_title),
+                insideCount?.let { stringResource(R.string.hub_apps_count, it) },
+                onClick = onPick,
+                leading = { RowIcon(TunnelIcons.Apps) },
+            ) { Chevron() }
+            Line()
+            InfoRow(
+                stringResource(R.string.hub_mock_title),
+                stringResource(if (mockOn) R.string.hub_mock_on else R.string.hub_mock_off),
+                subtitleColor = if (mockOn) tl.brand else tl.muted,
+                onClick = onLocation,
+                leading = { RowIcon(TunnelIcons.Pin) },
+            ) { Chevron() }
+            Line()
+            InfoRow(
+                stringResource(R.string.hub_open_link_title),
+                stringResource(R.string.hub_open_link_desc),
+                onClick = onLink,
+                leading = { RowIcon(TunnelIcons.Open) },
+            ) { Chevron() }
+            Line()
+            SwitchRow(
+                stringResource(R.string.hub_tile),
+                stringResource(R.string.hub_tile_desc),
+                checked = tileOn,
+                leading = { RowIcon(TunnelIcons.Tile) },
+                onChange = onTile,
+            )
+            Line()
+            InfoRow(
+                stringResource(R.string.settings_logs),
+                stringResource(R.string.settings_logs_desc),
+                onClick = onLogs,
+                leading = { RowIcon(TunnelIcons.Log) },
+            ) { Chevron() }
+        }
+    }
+}
+
+/** The way into the secure space. */
+@Composable
+private fun EnterCard(modifier: Modifier, onEnter: () -> Unit) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .clickable(role = Role.Button, onClickLabel = stringResource(R.string.setup_open), onClick = onEnter)
+            .closedGate(Mood.LOCK, doorWidth = 108.dp, doorHeight = 128.dp, fromEnd = 74.dp)
+            .heightIn(min = 200.dp),
+    ) {
+        Column(Modifier.fillMaxWidth().padding(start = 20.dp, top = 18.dp, bottom = 20.dp, end = 20.dp).heightIn(min = 162.dp)) {
+            Text(stringResource(R.string.hub_ready), style = MaterialTheme.typography.titleLarge, color = Color.White)
+            Text(
+                stringResource(R.string.hub_intro),
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+                // Clear of the door.
+                modifier = Modifier.padding(end = 116.dp, bottom = 14.dp),
+            )
+            Spacer(Modifier.weight(1f, fill = true))
+            Row(
+                Modifier
+                    .background(Color.White, RoundedCornerShape(14.dp))
+                    .heightIn(min = 46.dp)
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                val ink = Color(0xFF26363E)
+                Icon(TunnelIcons.Case, contentDescription = null, tint = ink, modifier = Modifier.size(19.dp))
+                Text(stringResource(R.string.setup_open), style = MaterialTheme.typography.labelLarge, color = ink)
             }
-            item {
-                Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SectionTitle(stringResource(R.string.hub_apps_title))
-                    Text(
-                        stringResource(R.string.hub_apps_hint),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        }
+    }
+}
+
+/** [onAdd] returns whether the hand-over worked; the choice is kept when it did not. */
+@Composable
+fun PickAppsPage(apps: List<PhoneApp>?, onBack: () -> Unit, onAdd: (List<PhoneApp>) -> Boolean) {
+    var selected by remember { mutableStateOf(setOf<String>()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    Page(
+        header = { BackHeader(stringResource(R.string.hub_apps_title), onBack = onBack) },
+        bottom = {
+            if (selected.isNotEmpty()) {
+                BottomBar {
+                    BigButton(stringResource(R.string.hub_add_selected, selected.size), Modifier.weight(1f)) {
+                        if (onAdd(apps.orEmpty().filter { it.packageName in selected })) selected = emptySet()
+                    }
+                }
+            }
+        },
+    ) {
+        LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = PaddingValues(bottom = 24.dp)) {
+            item(key = "search") {
+                Column(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = query,
                         onValueChange = { query = it },
                         singleLine = true,
-                        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                        leadingIcon = { Icon(TunnelIcons.Search, contentDescription = null, modifier = Modifier.size(21.dp)) },
                         placeholder = { Text(stringResource(R.string.apps_search)) },
+                        shape = RoundedCornerShape(16.dp),
+                        colors = fieldColors(),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    Text(stringResource(R.string.hub_apps_hint), style = MaterialTheme.typography.bodySmall, color = tl.muted)
                 }
             }
-            val list = apps
-            if (list == null) {
-                item {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) { CircularProgressIndicator() }
+            if (apps == null) {
+                item(key = "loading") {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 }
             } else {
-                val filtered = list.filter {
+                val shown = apps.filter {
                     query.isBlank() || it.label.contains(query, ignoreCase = true) || it.packageName.contains(query, ignoreCase = true)
                 }
-                items(filtered, key = { it.packageName }) { app ->
-                    val checked = app.packageName in selected
-                    val toggle = {
-                        selected = if (checked) selected - app.packageName else selected + app.packageName
+                item(key = "line") { Line() }
+                items(shown, key = { it.packageName }) { app ->
+                    PickRow(app, checked = app.packageName in selected) { on ->
+                        selected = if (on) selected + app.packageName else selected - app.packageName
                     }
-                    val note = when {
-                        app.inSecureSpace -> stringResource(R.string.hub_in_space)
-                        app.system -> stringResource(R.string.hub_system_app)
-                        else -> null
-                    }
-                    ListItem(
-                        modifier = Modifier.clickable(enabled = !app.inSecureSpace, onClick = toggle),
-                        leadingContent = { AppIcon(app.info) },
-                        headlineContent = { Text(app.label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = note?.let { { Text(it) } },
-                        trailingContent = {
-                            Checkbox(
-                                checked = checked || app.inSecureSpace,
-                                onCheckedChange = { toggle() },
-                                enabled = !app.inSecureSpace,
-                            )
-                        },
-                    )
                 }
             }
         }
@@ -371,39 +489,24 @@ private fun PersonalHub(space: UserHandle) {
 }
 
 @Composable
-private fun OutsideCopies(apps: List<PhoneApp>) {
-    val context = LocalContext.current
-    val color = MaterialTheme.colorScheme.onErrorContainer
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                stringResource(R.string.hub_outside_title),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-                color = color,
-            )
-            Text(stringResource(R.string.hub_outside_body), style = MaterialTheme.typography.bodySmall, color = color)
-            apps.forEach { app ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppIcon(app.info)
-                    Text(
-                        app.label,
-                        modifier = Modifier.weight(1f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = color,
-                    )
-                    TextButton(onClick = { removeOutsideCopy(context, app) }) {
-                        Text(stringResource(if (app.system) R.string.hub_outside_disable else R.string.hub_outside_remove))
-                    }
-                }
-            }
-        }
+private fun PickRow(app: PhoneApp, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val note = when {
+        app.inSecureSpace -> stringResource(R.string.hub_in_space)
+        app.system -> stringResource(R.string.hub_system_app)
+        else -> null
+    }
+    Column {
+        InfoRow(
+            app.label,
+            note,
+            maxTitleLines = 1,
+            background = if (checked) tl.soft else tl.surface,
+            titleColor = if (checked) tl.onSoft else tl.ink,
+            subtitleColor = if (checked) tl.onSoft else tl.muted,
+            modifier = if (app.inSecureSpace) Modifier else Modifier.toggleable(checked, role = Role.Checkbox, onValueChange = onChange),
+            leading = { AppIcon(app.info) },
+        ) { if (app.inSecureSpace) Tick() else Checkbox(checked = checked, onCheckedChange = null) }
+        Line()
     }
 }
 
@@ -413,365 +516,92 @@ private fun OutsideCopies(apps: List<PhoneApp>) {
  * page offers "Disable".
  */
 @Composable
-private fun MockLocationCard() {
-    val context = LocalContext.current
-    val store = (context.applicationContext as app.tunnellock.TunnelLockApp).store
-    val current by store.mockLocation.collectAsStateWithLifecycle()
-    val status by app.tunnellock.vpn.MockLocationState.status.collectAsStateWithLifecycle()
-    // Start from the last point so re-enabling after a turn-off needs no re-entry.
-    var text by remember { mutableStateOf(current.ifBlank { store.lastMockLocation }) }
-    val parsed = app.tunnellock.core.geo.CoordinateParser.parse(text)
-    val on = current.isNotBlank()
-    val saved by store.savedLocations.collectAsStateWithLifecycle()
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    var showMap by remember { mutableStateOf(false) }
-    var showSave by remember { mutableStateOf(false) }
-    var saveName by remember { mutableStateOf("") }
-    if (showMap) {
-        MapPickerDialog(
-            initial = parsed,
-            onCancel = { showMap = false },
-            onConfirm = { lat, lng ->
-                text = String.format(java.util.Locale.US, "%.6f, %.6f", lat, lng)
-                showMap = false
-            },
-        )
-    }
-    if (showSave && parsed != null) {
-        AlertDialog(
-            onDismissRequest = { showSave = false },
-            title = { Text(stringResource(R.string.mock_save)) },
-            text = {
-                OutlinedTextField(
-                    value = saveName,
-                    onValueChange = { saveName = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.mock_save_name)) },
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = saveName.isNotBlank(),
-                    onClick = {
-                        store.saveLocation(saveName, parsed.latitude, parsed.longitude)
-                        saveName = ""
-                        showSave = false
-                    },
-                ) { Text(stringResource(R.string.mock_save)) }
-            },
-            dismissButton = { TextButton(onClick = { showSave = false }) { Text(stringResource(R.string.mock_map_cancel)) } },
-        )
-    }
-    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(R.string.hub_mock_title))
-        Text(
-            stringResource(R.string.hub_mock_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        // Points the user at the secure space's "No location" option, which lives there
-        // (it needs profile-owner powers) and is kept separately from this fake coordinate.
-        Text(
-            stringResource(R.string.hub_mock_secure_note),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-            value = text,
-            onValueChange = { text = it },
-            singleLine = true,
-            isError = text.isNotBlank() && parsed == null,
-            label = { Text(stringResource(R.string.mock_coordinates)) },
-            placeholder = { Text("35.6892, 51.3890") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = { showMap = true }) { Text(stringResource(R.string.mock_pick_map)) }
-            OutlinedButton(enabled = parsed != null, onClick = { saveName = ""; showSave = true }) {
-                Text(stringResource(R.string.mock_save))
+fun OutsidePage(apps: List<PhoneApp>, onBack: () -> Unit, onRemove: (PhoneApp) -> Unit) {
+    Page(header = { BackHeader(stringResource(R.string.outside_title), onBack = onBack) }) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            if (apps.isEmpty()) {
+                NoticeCard(stringResource(R.string.outside_none), kind = NoticeKind.OK, modifier = Modifier.padding(horizontal = 20.dp))
+                return@Column
             }
-        }
-        parsed?.let { Text(stringResource(R.string.mock_parsed, it.format()), style = MaterialTheme.typography.bodySmall) }
-        if (parsed == null && text.isNotBlank()) {
-            val why = if (app.tunnellock.core.geo.CoordinateParser.looksLikeUrl(text)) R.string.mock_link_no_coords else R.string.mock_bad_coords
-            Text(stringResource(why), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-        }
-        if (saved.isNotEmpty()) {
-            Text(stringResource(R.string.mock_saved_title), style = MaterialTheme.typography.labelMedium)
-            saved.forEach { loc ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(
-                        onClick = { text = String.format(java.util.Locale.US, "%.6f, %.6f", loc.lat, loc.lng) },
-                        modifier = Modifier.weight(1f),
+            NoticeCard(
+                title = stringResource(R.string.outside_warning),
+                text = stringResource(R.string.outside_warning_desc),
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
+            Group {
+                apps.forEachIndexed { i, app ->
+                    if (i > 0) Line()
+                    InfoRow(
+                        app.label,
+                        stringResource(if (app.system) R.string.outside_system else R.string.hub_in_space),
+                        maxTitleLines = 1,
+                        leading = { AppIcon(app.info) },
                     ) {
-                        Text(
-                            "${loc.name}  (${String.format(java.util.Locale.US, "%.4f, %.4f", loc.lat, loc.lng)})",
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                    IconButton(onClick = { store.removeSavedLocation(loc.name) }) {
-                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.mock_map_cancel))
+                        RowButton(
+                            stringResource(if (app.system) R.string.hub_outside_disable else R.string.hub_outside_remove),
+                            container = tl.redSoft,
+                            content = tl.red,
+                        ) { onRemove(app) }
                     }
                 }
             }
-        }
-        if (on && status == app.tunnellock.vpn.MockStatus.NEEDS_DEVELOPER_OPTION) {
-            Text(stringResource(R.string.mock_needs_dev), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-            TextButton(onClick = {
-                runCatching { context.startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }
-                    .onFailure { runCatching { context.startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)) } }
-            }) { Text(stringResource(R.string.mock_open_dev)) }
-        }
-        if (on && status == app.tunnellock.vpn.MockStatus.ACTIVE) {
-            Text(stringResource(R.string.mock_active), style = MaterialTheme.typography.bodySmall)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilledTonalButton(
-                enabled = parsed != null,
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= 23) permission.launch(android.Manifest.permission.ACCESS_FINE_LOCATION)
-                    store.setMockLocation(parsed!!.format())
-                    app.tunnellock.vpn.MockLocationService.start(context)
-                },
-            ) { Text(stringResource(if (on) R.string.hub_mock_update else R.string.hub_mock_start)) }
-            if (on) {
-                OutlinedButton(onClick = {
-                    store.setMockLocation("")
-                    app.tunnellock.vpn.MockLocationService.stop(context)
-                }) { Text(stringResource(R.string.hub_mock_stop)) }
-            }
+            Text(
+                stringResource(R.string.outside_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = tl.muted,
+                modifier = Modifier.padding(horizontal = 20.dp),
+            )
         }
     }
 }
 
-/**
- * A full-screen OpenStreetMap picker for the fake-location point. The map pans and zooms; a fixed
- * crosshair marks the center, and "Use this point" returns the center's coordinates. No Google
- * dependency and no API key -- tiles come from OpenStreetMap. Only the personal copy opens this
- * (the device-wide fake is set there).
- */
 @Composable
-private fun MapPickerDialog(
-    initial: app.tunnellock.core.geo.Coordinates?,
-    onCancel: () -> Unit,
-    onConfirm: (Double, Double) -> Unit,
-) {
+fun OpenLinkPage(onBack: () -> Unit) {
     val context = LocalContext.current
-    val mapView = remember {
-        org.osmdroid.config.Configuration.getInstance().apply {
-            userAgentValue = context.packageName
-            val base = java.io.File(context.cacheDir, "osmdroid")
-            osmdroidBasePath = base
-            osmdroidTileCache = java.io.File(base, "tiles")
-        }
-        org.osmdroid.views.MapView(context).apply {
-            setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK)
-            setMultiTouchControls(true)
-            controller.setZoom(if (initial != null) 15.0 else 5.0)
-            controller.setCenter(
-                org.osmdroid.util.GeoPoint(initial?.latitude ?: 35.6892, initial?.longitude ?: 51.389),
+    var link by rememberSaveable { mutableStateOf("") }
+    Page(header = { BackHeader(stringResource(R.string.hub_open_link_title), onBack = onBack) }) {
+        Column(
+            Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(stringResource(R.string.hub_open_link_hint), style = MaterialTheme.typography.bodyLarge, color = tl.muted)
+            OutlinedTextField(
+                value = link,
+                onValueChange = { link = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.hub_open_link_field)) },
+                placeholder = { Text("https://", style = LtrInput) },
+                textStyle = MaterialTheme.typography.bodyLarge.merge(LtrInput),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                colors = fieldColors(),
+                modifier = Modifier.fillMaxWidth(),
             )
-            // Required attribution for OpenStreetMap tiles ("© OpenStreetMap contributors").
-            overlays.add(org.osmdroid.views.overlay.CopyrightOverlay(context))
-        }
-    }
-    DisposableEffect(Unit) {
-        mapView.onResume()
-        onDispose {
-            mapView.onPause()
-            mapView.onDetach()
-        }
-    }
-    val scope = rememberCoroutineScope()
-    var query by remember { mutableStateOf("") }
-    var searching by remember { mutableStateOf(false) }
-    var notFound by remember { mutableStateOf(false) }
-    Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
-            AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-            val cross = MaterialTheme.colorScheme.primary
-            Canvas(Modifier.align(Alignment.Center).size(48.dp)) {
-                val w = size.width
-                val h = size.height
-                drawCircle(cross, radius = w / 3f, style = Stroke(width = 3.dp.toPx()))
-                drawLine(cross, Offset(w / 2f, 0f), Offset(w / 2f, h), strokeWidth = 2.dp.toPx())
-                drawLine(cross, Offset(0f, h / 2f), Offset(w, h / 2f), strokeWidth = 2.dp.toPx())
-            }
-            // Zoom buttons zoom around the centre, so the crosshair stays on the chosen point.
-            Column(
-                Modifier.align(Alignment.CenterEnd).padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            BigButton(
+                stringResource(R.string.hub_open_link_button),
+                Modifier.fillMaxWidth(),
+                icon = TunnelIcons.Open,
+                enabled = LinkExtractor.firstUrl(link) != null,
             ) {
-                FilledTonalButton(
-                    onClick = { mapView.controller.zoomIn() },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(44.dp),
-                ) { Text("+", style = MaterialTheme.typography.titleLarge) }
-                FilledTonalButton(
-                    onClick = { mapView.controller.zoomOut() },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.size(44.dp),
-                ) { Text("−", style = MaterialTheme.typography.titleLarge) }
-            }
-            Column(
-                Modifier.align(Alignment.TopCenter).fillMaxWidth().padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                val runSearch = {
-                    if (query.isNotBlank() && !searching) {
-                        searching = true
-                        notFound = false
-                        scope.launch {
-                            val gp = geocode(context, query.trim())
-                            if (gp != null) {
-                                // Land at street level, centred exactly on the result (no
-                                // animation, so the crosshair stays on the point).
-                                mapView.controller.setZoom(16.0)
-                                mapView.controller.setCenter(gp)
-                            } else {
-                                notFound = true
-                            }
-                            searching = false
-                        }
-                        Unit
-                    }
-                }
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it; notFound = false },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.mock_map_search)) },
-                    trailingIcon = {
-                        IconButton(onClick = { runSearch() }) {
-                            if (searching) {
-                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
-                            } else {
-                                Icon(Icons.Default.Search, contentDescription = stringResource(R.string.mock_map_search))
-                            }
-                        }
-                    },
-                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runSearch() }),
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-                    modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface),
-                )
-                Text(
-                    if (notFound) stringResource(R.string.mock_map_search_none) else stringResource(R.string.mock_map_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (notFound) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
-                        .padding(6.dp),
-                )
-            }
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.mock_map_cancel))
-                }
-                Button(
-                    onClick = {
-                        val c = mapView.mapCenter
-                        onConfirm(c.latitude, c.longitude)
-                    },
-                    modifier = Modifier.weight(1f),
-                ) { Text(stringResource(R.string.mock_map_confirm)) }
-            }
-        }
-    }
-}
-
-/**
- * Finds a place by name for the map search. Tries Android's own geocoder first (its OS backend
- * when present), then falls back to OpenStreetMap's Nominatim so search works without Google
- * services. Runs off the main thread. Returns null when nothing is found.
- */
-private suspend fun geocode(context: android.content.Context, query: String): org.osmdroid.util.GeoPoint? =
-    withContext(Dispatchers.IO) {
-        runCatching {
-            if (android.location.Geocoder.isPresent()) {
-                @Suppress("DEPRECATION")
-                val hit = android.location.Geocoder(context).getFromLocationName(query, 1)?.firstOrNull()
-                if (hit != null) return@withContext org.osmdroid.util.GeoPoint(hit.latitude, hit.longitude)
-            }
-        }
-        runCatching {
-            val url = java.net.URL(
-                "https://nominatim.openstreetmap.org/search?format=json&limit=1&q=" +
-                    java.net.URLEncoder.encode(query, "UTF-8"),
-            )
-            val conn = (url.openConnection() as java.net.HttpURLConnection).apply {
-                setRequestProperty("User-Agent", context.packageName)
-                connectTimeout = 8000
-                readTimeout = 8000
-            }
-            conn.inputStream.bufferedReader().use { reader ->
-                val arr = org.json.JSONArray(reader.readText())
-                if (arr.length() > 0) {
-                    val o = arr.getJSONObject(0)
-                    return@withContext org.osmdroid.util.GeoPoint(
-                        o.getString("lat").toDouble(),
-                        o.getString("lon").toDouble(),
-                    )
-                }
-            }
-        }
-        null
-    }
-
-@Composable
-private fun OpenLinkCard() {
-    val context = LocalContext.current
-    var link by remember { mutableStateOf("") }
-    Column(Modifier.padding(top = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(stringResource(R.string.hub_open_link_title))
-        Text(
-            stringResource(R.string.hub_open_link_hint),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        OutlinedTextField(
-            value = link,
-            onValueChange = { link = it },
-            singleLine = true,
-            label = { Text(stringResource(R.string.hub_open_link_field)) },
-            modifier = Modifier.fillMaxWidth(),
-        )
-        FilledTonalButton(
-            onClick = {
                 val url = LinkExtractor.firstUrl(link)
-                val activity = context as? android.app.Activity
+                val activity = context as? Activity
                 if (url != null && activity != null) {
                     ShareLinkActivity.open(activity, url)
                     link = ""
                 }
-            },
-            enabled = LinkExtractor.firstUrl(link) != null,
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text(stringResource(R.string.hub_open_link_button)) }
+            }
+            Text(stringResource(R.string.hub_open_link_share), style = MaterialTheme.typography.bodySmall, color = tl.muted)
+        }
     }
 }
+
+/** Links and coordinates are typed left to right in both languages. */
+val LtrInput = TextStyle(textDirection = TextDirection.Ltr)
 
 private fun removeOutsideCopy(context: Context, app: PhoneApp) {
     val uri = Uri.parse("package:${app.packageName}")
     val intent = if (app.system) Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, uri) else Intent(Intent.ACTION_DELETE, uri)
     runCatching { context.startActivity(intent) }
-}
-
-@Composable
-private fun ErrorNote(text: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-    ) {
-        Text(
-            text,
-            modifier = Modifier.padding(16.dp),
-            color = MaterialTheme.colorScheme.onErrorContainer,
-        )
-    }
 }

@@ -1,6 +1,7 @@
 package app.tunnellock.ui
 
 import android.app.LocaleManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -8,47 +9,47 @@ import android.os.LocaleList
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.format.DateUtils
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.ListItem
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.ui.Alignment
-import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tunnellock.BuildConfig
 import app.tunnellock.R
 import app.tunnellock.data.UpdateChecker
-import app.tunnellock.vpn.MockStatus
+import app.tunnellock.ui.theme.mood
+import app.tunnellock.ui.theme.tl
 import app.tunnellock.vpn.TunnelVpnService
-import app.tunnellock.vpn.MockLocationState
-import app.tunnellock.core.geo.CoordinateParser
 import app.tunnellock.vpn.XrayCore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,6 +57,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun SettingsScreen(vm: MainViewModel) {
     val context = LocalContext.current
+    val status by vm.status.collectAsStateWithLifecycle()
     val autoConnect by vm.store.autoConnect.collectAsStateWithLifecycle()
     val pauseWhenDisconnected by vm.store.pauseWhenDisconnected.collectAsStateWithLifecycle()
     val failover by vm.store.failover.collectAsStateWithLifecycle()
@@ -67,16 +69,18 @@ fun SettingsScreen(vm: MainViewModel) {
     val update by UpdateChecker.info.collectAsStateWithLifecycle()
     var notifyUpdates by remember { mutableStateOf(UpdateChecker.notificationsOn(context)) }
     val mockLocation by vm.store.mockLocation.collectAsStateWithLifecycle()
-    var showMockLocation by remember { mutableStateOf(false) }
-    if (showMockLocation) {
-        MockLocationDialog(
+    var showLocation by remember { mutableStateOf(false) }
+    if (showLocation) {
+        LocationDialog(
             current = mockLocation,
             onSave = { vm.setMockLocation(it) },
-            onDismiss = { showMockLocation = false },
+            onDismiss = { showLocation = false },
         )
     }
     var showLogs by remember { mutableStateOf(false) }
     if (showLogs) LogsDialog(onDismiss = { showLogs = false })
+    var showHow by remember { mutableStateOf(false) }
+    if (showHow) HowDialog(onDismiss = { showHow = false })
     val power = remember { context.getSystemService(PowerManager::class.java) }
     var unrestricted by remember { mutableStateOf(power.isIgnoringBatteryOptimizations(context.packageName)) }
     LifecycleResumeEffect(Unit) {
@@ -84,137 +88,152 @@ fun SettingsScreen(vm: MainViewModel) {
         onPauseOrDispose { }
     }
 
-    Column(
-        Modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState()),
-    ) {
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_auto_connect)) },
-            supportingContent = { Text(stringResource(R.string.settings_auto_connect_desc)) },
-            trailingContent = { Switch(checked = autoConnect, onCheckedChange = vm::setAutoConnect) },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_pause)) },
-            supportingContent = { Text(stringResource(R.string.settings_pause_desc)) },
-            trailingContent = { Switch(checked = pauseWhenDisconnected, onCheckedChange = vm::setPauseWhenDisconnected) },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_failover)) },
-            supportingContent = { Text(stringResource(R.string.settings_failover_desc)) },
-            trailingContent = { Switch(checked = failover, onCheckedChange = vm::setFailover) },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_battery_saving)) },
-            supportingContent = { Text(stringResource(R.string.settings_battery_saving_desc)) },
-            trailingContent = { Switch(checked = batterySaving, onCheckedChange = vm::setBatterySaving) },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_auto_update)) },
-            supportingContent = { Text(stringResource(R.string.settings_auto_update_desc)) },
-            trailingContent = { Switch(checked = autoUpdate, onCheckedChange = vm::setAutoUpdateSubscriptions) },
-        )
-        HorizontalDivider()
-        ListItem(
-            modifier = Modifier.clickable { showMockLocation = true },
-            headlineContent = { Text(stringResource(R.string.settings_mock_location)) },
-            supportingContent = {
-                Text(
+    Column(Modifier.fillMaxSize().background(tl.bg)) {
+        TabHeader(stringResource(R.string.tab_settings), null, status.phase.mood())
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+            SectionTitle(stringResource(R.string.settings_section_connection))
+            Group {
+                SwitchRow(
+                    stringResource(R.string.settings_auto_connect),
+                    stringResource(R.string.settings_auto_connect_desc),
+                    autoConnect,
+                    onChange = vm::setAutoConnect,
+                )
+                Line()
+                SwitchRow(
+                    stringResource(R.string.settings_failover),
+                    stringResource(R.string.settings_failover_desc),
+                    failover,
+                    onChange = vm::setFailover,
+                )
+                Line()
+                SwitchRow(
+                    stringResource(R.string.settings_auto_update),
+                    stringResource(R.string.settings_auto_update_desc),
+                    autoUpdate,
+                    onChange = vm::setAutoUpdateSubscriptions,
+                )
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_protection))
+            Group {
+                SwitchRow(
+                    stringResource(R.string.settings_pause),
+                    stringResource(R.string.settings_pause_desc),
+                    pauseWhenDisconnected,
+                    onChange = vm::setPauseWhenDisconnected,
+                )
+                Line()
+                InfoRow(
+                    stringResource(R.string.settings_mock_location),
                     stringResource(
-                        if (mockLocation == TunnelVpnService.MOCK_BLOCKED) R.string.mock_mode_blocked else R.string.settings_mock_location_real,
+                        if (mockLocation == TunnelVpnService.MOCK_BLOCKED) R.string.settings_mock_location_none else R.string.settings_mock_location_real,
                     ),
+                    onClick = { showLocation = true },
+                ) { Chevron() }
+                Line()
+                InfoRow(
+                    stringResource(R.string.settings_reapply),
+                    stringResource(R.string.settings_reapply_desc),
+                    onClick = { vm.reapplyPolicies() },
+                ) { Chevron() }
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_battery))
+            Group {
+                InfoRow(
+                    stringResource(R.string.settings_battery),
+                    stringResource(if (unrestricted) R.string.settings_battery_on else R.string.settings_battery_off),
+                    subtitleColor = if (unrestricted) tl.muted else tl.amber,
+                    onClick = { openBatterySettings(context, unrestricted) },
+                ) { if (unrestricted) Tick() else Chevron(tl.amber) }
+                Line()
+                SwitchRow(
+                    stringResource(R.string.settings_battery_saving),
+                    stringResource(R.string.settings_battery_saving_desc),
+                    batterySaving,
+                    onChange = vm::setBatterySaving,
                 )
-            },
-        )
-        HorizontalDivider()
-        if (Build.VERSION.SDK_INT >= 33) {
-            ListItem(
-                headlineContent = { Text(stringResource(R.string.settings_language)) },
-                supportingContent = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { setLanguage(context, "fa") }) { Text("فارسی") }
-                        TextButton(onClick = { setLanguage(context, "en") }) { Text("English") }
-                    }
-                },
-            )
-            HorizontalDivider()
-        }
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_battery)) },
-            supportingContent = {
-                Text(stringResource(if (unrestricted) R.string.settings_battery_on else R.string.settings_battery_off))
-            },
-            modifier = Modifier.clickable { openBatterySettings(context, unrestricted) },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_reapply)) },
-            supportingContent = { Text(stringResource(R.string.settings_reapply_desc)) },
-            modifier = Modifier.clickable { vm.reapplyPolicies() },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_unknown_sources)) },
-            supportingContent = { Text(stringResource(R.string.settings_unknown_sources_desc)) },
-            modifier = Modifier.clickable {
-                context.startActivity(
-                    Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
-                )
-            },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_logs)) },
-            supportingContent = { Text(stringResource(R.string.settings_logs_desc)) },
-            modifier = Modifier.clickable { showLogs = true },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_version)) },
-            supportingContent = { Text(ltr("TunnelLock ${BuildConfig.VERSION_NAME}\n$xrayVersion")) },
-        )
-        HorizontalDivider()
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_updates)) },
-            supportingContent = { Text(updateSummary(context, update)) },
-            trailingContent = {
-                if (UpdateChecker.available) {
-                    TextButton(onClick = { vm.checkUpdates() }) { Text(stringResource(R.string.settings_updates_check)) }
+            }
+
+            SectionTitle(stringResource(R.string.settings_section_app))
+            Group {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    InfoRow(stringResource(R.string.settings_language), null) { LanguagePicker(context) }
+                    Line()
                 }
-            },
-        )
-        update?.takeIf { it.status.pending.isNotEmpty() || it.unreadable.isNotEmpty() || it.status.upstream.isNotEmpty() }?.let { info ->
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                UpdateCard(info, inSecureSpace = true, onOpenPersonal = { vm.openPhoneApps(context) })
-            }
-        }
-        ListItem(
-            headlineContent = { Text(stringResource(R.string.settings_updates_notify)) },
-            supportingContent = { Text(stringResource(R.string.settings_updates_notify_desc)) },
-            trailingContent = {
-                Switch(
-                    checked = notifyUpdates,
-                    onCheckedChange = {
-                        notifyUpdates = it
-                        UpdateChecker.setNotificationsOn(context, it)
+                InfoRow(stringResource(R.string.settings_updates), updateSummary(context, update)) {
+                    if (UpdateChecker.available) {
+                        RowButton(stringResource(R.string.settings_updates_check)) { vm.checkUpdates() }
+                    }
+                }
+                update?.takeIf { it.status.pending.isNotEmpty() || it.unreadable.isNotEmpty() || it.status.upstream.isNotEmpty() }?.let { info ->
+                    UpdateCard(
+                        info,
+                        inSecureSpace = true,
+                        onOpenPersonal = { vm.openPhoneApps(context) },
+                        modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp),
+                    )
+                }
+                Line()
+                SwitchRow(
+                    stringResource(R.string.settings_updates_notify),
+                    stringResource(R.string.settings_updates_notify_desc),
+                    notifyUpdates,
+                ) {
+                    notifyUpdates = it
+                    UpdateChecker.setNotificationsOn(context, it)
+                }
+                Line()
+                InfoRow(
+                    stringResource(R.string.settings_unknown_sources),
+                    stringResource(R.string.settings_unknown_sources_desc),
+                    onClick = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${context.packageName}")),
+                        )
                     },
-                )
-            },
-        )
-        Card(Modifier.fillMaxWidth().padding(16.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(stringResource(R.string.settings_how_title), style = MaterialTheme.typography.titleMedium)
-                Text(stringResource(R.string.settings_how_body), style = MaterialTheme.typography.bodyMedium)
+                ) { Chevron() }
+                Line()
+                InfoRow(
+                    stringResource(R.string.settings_logs),
+                    stringResource(R.string.settings_logs_desc),
+                    onClick = { showLogs = true },
+                ) { Chevron() }
+                Line()
+                InfoRow(stringResource(R.string.settings_how_title), null, onClick = { showHow = true }) { Chevron() }
             }
+            Text(
+                ltr("TunnelLock ${BuildConfig.VERSION_NAME}\n$xrayVersion"),
+                style = MaterialTheme.typography.bodySmall,
+                color = tl.muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(20.dp),
+            )
         }
     }
 }
 
-private fun updateSummary(context: android.content.Context, info: UpdateChecker.Info?): String {
+@Composable
+private fun LanguagePicker(context: Context) {
+    val current = LocalConfiguration.current.locales[0].language
+    Row(Modifier.background(tl.bg, RoundedCornerShape(14.dp)).padding(3.dp)) {
+        listOf("fa" to "فارسی", "en" to "English").forEach { (tag, name) ->
+            val on = if (tag == "en") current == "en" else current != "en"
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(if (on) tl.brand else Color.Transparent)
+                    .selectable(on, role = Role.RadioButton) { setLanguage(context, tag) }
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(name, style = MaterialTheme.typography.titleSmall, color = if (on) tl.onBrand else tl.muted) }
+        }
+    }
+}
+
+private fun updateSummary(context: Context, info: UpdateChecker.Info?): String {
     if (!UpdateChecker.available) return context.getString(R.string.settings_updates_unavailable)
     if (info == null) return context.getString(R.string.settings_updates_never)
     val latest = info.status.latest
@@ -232,7 +251,7 @@ private fun updateSummary(context: android.content.Context, info: UpdateChecker.
  * Asks Android to stop limiting TunnelLock to save battery (some phones, Samsung
  * especially, otherwise put apps to sleep). If already allowed, opens the list.
  */
-private fun openBatterySettings(context: android.content.Context, unrestricted: Boolean) {
+private fun openBatterySettings(context: Context, unrestricted: Boolean) {
     val request = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
     val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
     runCatching { context.startActivity(if (unrestricted) list else request) }
@@ -240,10 +259,26 @@ private fun openBatterySettings(context: android.content.Context, unrestricted: 
 }
 
 @Composable
-private fun MockLocationDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+private fun HowDialog(onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.settings_how_title)) },
+        text = {
+            Text(
+                stringResource(R.string.settings_how_body),
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            )
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.dialog_close)) } },
+    )
+}
+
+@Composable
+private fun LocationDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
     // Two modes in the secure space: real location, or none. Faking a location needs the
     // mock-location app, which can only be the personal copy, so that lives in the outer app.
-    var mode by remember { mutableStateOf(if (current == TunnelVpnService.MOCK_BLOCKED) "blocked" else "real") }
+    var blocked by remember { mutableStateOf(current == TunnelVpnService.MOCK_BLOCKED) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.settings_mock_location)) },
@@ -254,14 +289,14 @@ private fun MockLocationDialog(current: String, onSave: (String) -> Unit, onDism
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                ModeRow("real", mode, R.string.mock_mode_real) { mode = it }
-                ModeRow("blocked", mode, R.string.mock_mode_blocked) { mode = it }
+                ModeRow(selected = !blocked, R.string.mock_mode_real) { blocked = false }
+                ModeRow(selected = blocked, R.string.mock_mode_blocked) { blocked = true }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
-                    onSave(if (mode == "blocked") TunnelVpnService.MOCK_BLOCKED else "")
+                    onSave(if (blocked) TunnelVpnService.MOCK_BLOCKED else "")
                     onDismiss()
                 },
             ) { Text(stringResource(R.string.dialog_save)) }
@@ -271,16 +306,22 @@ private fun MockLocationDialog(current: String, onSave: (String) -> Unit, onDism
 }
 
 @Composable
-private fun ModeRow(value: String, selected: String, label: Int, onPick: (String) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onPick(value) }) {
-        RadioButton(selected = selected == value, onClick = { onPick(value) })
-        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
+private fun ModeRow(selected: Boolean, label: Int, onPick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .selectable(selected, role = Role.RadioButton, onClick = onPick)
+            .heightIn(min = 52.dp)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        PickDot(selected)
+        Text(stringResource(label), style = MaterialTheme.typography.bodyMedium, color = tl.ink)
     }
 }
 
-private val Green = androidx.compose.ui.graphics.Color(0xFF2E7D32)
-
-private fun setLanguage(context: android.content.Context, tag: String) {
+private fun setLanguage(context: Context, tag: String) {
     if (Build.VERSION.SDK_INT >= 33) {
         context.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(tag)
     }
