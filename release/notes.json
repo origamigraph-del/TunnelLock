@@ -1,6 +1,6 @@
 {
-  "id": "2026-11-03-fake-locations",
+  "id": "2026-12-29-engines",
   "priority": "recommended",
-  "fa": "موقعیت جعلی بهتر شد: مکان‌ها را با نام ذخیره کن و از لیست انتخاب کن (دیگر لازم نیست بعد از خاموش‌کردن از اول بزنی)، و داخل نقشه شهر یا منطقه را جستجو کن تا نقشه همان‌جا برود، بعد نقطه را انتخاب کن.",
-  "en": "Fake location improved: save places with a name and pick them from a list (no need to re-enter after turning it off), and search a city or area inside the map to jump there, then pick the point."
+  "fa": "موتورهای اتصال به‌روز شدند: هستهٔ Xray نسخهٔ 26.12.22، OpenVPN 2.6.24 با رفع مشکلات امنیتی، OpenSSL 3.5.10 و کتابخانه‌های SSH. کانفیگ‌های JSON قدیمی (با vnext یا servers) خودکار به قالب جدید تبدیل می‌شوند و لازم نیست چیزی را دوباره وارد کنی.",
+  "en": "Connection engines updated: Xray core 26.12.22, OpenVPN 2.6.24 with security fixes, OpenSSL 3.5.10 and the SSH libraries. Older JSON configs (with vnext or servers) are converted to the new format automatically; nothing has to be added again."
 }

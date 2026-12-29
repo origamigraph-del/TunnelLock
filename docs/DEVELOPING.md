@@ -36,7 +36,7 @@ testing but cannot update an installed release build.
 `native/build-openvpn.sh` builds OpenVPN with `TARGET_ANDROID`: it never touches a
 TUN device or the routing table itself and talks to the app over the management
 socket instead. Every source is pinned (git commit, or SHA-256 for the LZO
-tarball): `OPENVPN_TAG=v2.6.23`, `OPENSSL_TAG=openssl-3.5.9`, `LZ4_TAG=v1.10.0`,
+tarball): `OPENVPN_TAG=v2.6.24`, `OPENSSL_TAG=openssl-3.5.10`, `LZ4_TAG=v1.12.0`,
 `LZO_VERSION=2.10`. The output is `libovpnexec.so` — an executable with a library
 name, so Android unpacks it into the native lib dir, the only place an app may run
 programs from.

@@ -9,8 +9,8 @@ coroutines = "1.10.2"
 zxing = "4.3.0"
 json = "20250517"
 junit = "4.13.2"
-jsch = "2.28.7"
-bouncycastle = "1.85"
+jsch = "2.28.10"
+bouncycastle = "1.87"
 osmdroid = "6.1.20"
 
 [libraries]

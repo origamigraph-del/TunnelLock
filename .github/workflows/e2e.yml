@@ -13,11 +13,11 @@ permissions:
   contents: read
 
 env:
-  XRAY_LIB_VERSION: v26.10.31
-  XRAY_LIB_SHA256: 2efdf731b1ed624eb1cb0d5a4d0aa95c0672e89f9702226d1ba2dc90308630b6
+  XRAY_LIB_VERSION: v26.12.22
+  XRAY_LIB_SHA256: 6dd2e2a0d7a07713790b96109020667594db920153c5a0e924a7dbfa166330e0
   NDK_VERSION: 27.2.12479018
   # The Xray server: the same core version as the app's library.
-  XRAY_SERVER_MODULE: github.com/xtls/xray-core/main@v1.260327.1-0.20261031132019-a4a3dff5b20c
+  XRAY_SERVER_MODULE: github.com/xtls/xray-core/main@v1.260327.1-0.20261222153708-cb0b20ee851d
 
 jobs:
   e2e:

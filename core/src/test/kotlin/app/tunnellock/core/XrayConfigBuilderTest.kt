@@ -82,7 +82,7 @@ class XrayConfigBuilderTest {
     fun shadowsocksHasNoStreamSettings() {
         val proxy = build("ss://aes-128-gcm:pw@1.2.3.4:8388#s").getJSONArray("outbounds").getJSONObject(0)
         assertFalse(proxy.has("streamSettings"))
-        assertEquals("aes-128-gcm", proxy.getJSONObject("settings").getJSONArray("servers").getJSONObject(0).getString("method"))
+        assertEquals("aes-128-gcm", proxy.getJSONObject("settings").getString("method"))
     }
 
     @Test
@@ -203,5 +203,73 @@ class XrayConfigBuilderTest {
         )
         assertEquals("tl-block", c.getJSONObject("routing").getJSONArray("rules").getJSONObject(0).getString("outboundTag"))
         assertFalse(c.getJSONArray("outbounds").objects().any { it.getString("tag").startsWith("tl-app-") })
+    }
+
+    /** Xray v26.12.22 refuses "vnext" and "servers". */
+    @Test
+    fun linksUseTheFlatServerFormat() {
+        listOf(
+            "vless://u@a.example:443#a",
+            "trojan://p@a.example:443#a",
+            "ss://aes-128-gcm:pw@a.example:443#a",
+        ).forEach { link ->
+            val settings = build(link).getJSONArray("outbounds").getJSONObject(0).getJSONObject("settings")
+            assertEquals(link, "a.example", settings.getString("address"))
+            assertEquals(link, 443, settings.getInt("port"))
+            assertFalse(link, settings.has("vnext") || settings.has("servers"))
+        }
+    }
+
+    private fun customOutbound(outbound: String): JSONObject =
+        JSONObject(XrayConfigBuilder.build(LinkParser.parse("""{"outbounds":[$outbound]}"""))).getJSONArray("outbounds").getJSONObject(0)
+
+    @Test
+    fun oldCustomConfigsAreFlattened() {
+        val vless = customOutbound(
+            """{"protocol":"vless","settings":{"vnext":[{"address":"x","port":1,"users":[{"id":"u","encryption":"none","flow":"xtls-rprx-vision","level":8}]}]}}""",
+        ).getJSONObject("settings")
+        assertFalse(vless.has("vnext") || vless.has("users"))
+        assertEquals("x", vless.getString("address"))
+        assertEquals(1, vless.getInt("port"))
+        assertEquals("u", vless.getString("id"))
+        assertEquals("none", vless.getString("encryption"))
+        assertEquals("xtls-rprx-vision", vless.getString("flow"))
+        assertEquals(8, vless.getInt("level"))
+
+        val trojan = customOutbound("""{"protocol":"trojan","settings":{"servers":[{"address":"t","port":2,"password":"p"}]}}""")
+            .getJSONObject("settings")
+        assertFalse(trojan.has("servers"))
+        assertEquals("t", trojan.getString("address"))
+        assertEquals("p", trojan.getString("password"))
+
+        val socks = customOutbound("""{"protocol":"socks","settings":{"servers":[{"address":"s","port":3,"users":[{"user":"n","pass":"w"}]}]}}""")
+            .getJSONObject("settings")
+        assertEquals("s", socks.getString("address"))
+        assertEquals("n", socks.getString("user"))
+        assertEquals("w", socks.getString("pass"))
+    }
+
+    @Test
+    fun severalServersInOneOutboundAreLeftForTheCoreToRefuse() {
+        val servers = """[{"address":"a","port":1,"password":"p"},{"address":"b","port":2,"password":"q"}]"""
+        val settings = customOutbound("""{"protocol":"trojan","settings":{"servers":$servers}}""").getJSONObject("settings")
+        assertEquals(2, settings.getJSONArray("servers").length())
+        assertFalse(settings.has("address"))
+    }
+
+    @Test
+    fun oldMuxBecomesMultiplex() {
+        fun vmess(mux: String) =
+            customOutbound("""{"protocol":"vmess","settings":{"address":"x","port":1,"id":"u"},"mux":$mux}""").also { assertFalse(it.has("mux")) }
+                .getJSONObject("settings").optJSONObject("multiplex")
+
+        val on = vmess("""{"enabled":true,"concurrency":4,"xudpConcurrency":16,"xudpProxyUDP443":"allow"}""")!!
+        assertEquals(4, on.getInt("maxInnerConns"))
+        assertEquals(16, on.getInt("xudpMaxInnerConns"))
+        assertEquals("allow", on.getString("xudpProxyUDP443"))
+        assertEquals(8, vmess("""{"enabled":true}""")!!.getInt("maxInnerConns"))
+        // Off, or on with a negative concurrency: ordinary connections.
+        assertEquals(null, vmess("""{"enabled":false,"concurrency":8}"""))
+        assertEquals(null, vmess("""{"enabled":true,"concurrency":-1}"""))
     }
 }

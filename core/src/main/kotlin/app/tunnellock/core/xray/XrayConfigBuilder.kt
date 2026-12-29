@@ -132,8 +132,9 @@ object XrayConfigBuilder {
     }
 
     /**
-     * A user-supplied config keeps its outbounds, routing and DNS; only the
-     * inbounds are replaced by our TUN inbound. The TUN inbound takes the tag of
+     * A user-supplied config keeps its outbounds (in the format the core accepts
+     * now, see [LegacyConfig]), routing and DNS; only the inbounds are replaced by
+     * our TUN inbound. The TUN inbound takes the tag of
      * the config's first inbound so routing rules written for it still match.
      */
     private fun buildCustom(profile: ServerProfile, options: CoreOptions): String {
@@ -145,6 +146,7 @@ object XrayConfigBuilder {
             if (options.useTun) JSONArray().put(tunInbound(tag, options, firstInbound?.optJSONObject("sniffing"))) else JSONArray(),
         )
         root.remove("remarks")
+        LegacyConfig.modernize(root)
         return root.toString()
     }
 
@@ -191,32 +193,21 @@ object XrayConfigBuilder {
                 o.put("protocol", "trojan")
                 o.put(
                     "settings",
-                    JSONObject().put(
-                        "servers",
-                        JSONArray().put(
-                            JSONObject()
-                                .put("address", p.address)
-                                .put("port", p.port)
-                                .put("password", p.secret)
-                                .putOpt("flow", p.flow),
-                        ),
-                    ),
+                    JSONObject()
+                        .put("address", p.address)
+                        .put("port", p.port)
+                        .put("password", p.secret),
                 )
             }
             Protocol.SHADOWSOCKS -> {
                 o.put("protocol", "shadowsocks")
                 o.put(
                     "settings",
-                    JSONObject().put(
-                        "servers",
-                        JSONArray().put(
-                            JSONObject()
-                                .put("address", p.address)
-                                .put("port", p.port)
-                                .put("method", p.method)
-                                .put("password", p.secret),
-                        ),
-                    ),
+                    JSONObject()
+                        .put("address", p.address)
+                        .put("port", p.port)
+                        .put("method", p.method)
+                        .put("password", p.secret),
                 )
             }
             Protocol.HYSTERIA2 -> {
